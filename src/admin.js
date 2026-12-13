@@ -1,0 +1,87 @@
+// 運営ページ(/admin): パスコード解除後に操作できる。
+import './style.css';
+import {init,get,update,reset,onChange} from './data/index.js';
+import {esc,cname,sname,tname,sv,card,grid,toast} from './ui.js';
+import {SL,HOW,need,isFinal,server,addPoint,undo,setStatus,team,checkResult,applyResult,clearResult,nextOf,started} from './rules.js';
+const PASS=String(import.meta.env.VITE_ADMIN_PASSCODE||'1234'),$=s=>document.querySelector(s);
+const A={tab:'score',sel:null,fs:'all',fc:'all',pm:'ref',rf:null,rid:null,rerr:''},mt=S=>S.matches.find(m=>m.id===A.sel);
+const TABS=[['score','スコア'],['court','コート割当'],['draw','ドロー編集'],['staff','担当者']];
+const opts=(L,v,none)=>`<option value="">${none}</option>`+L.map(([id,n])=>`<option value="${id}" ${id===v?'selected':''}>${esc(n)}</option>`).join('');
+function vScore(S){const L=S.matches.filter(m=>m.a&&m.b&&(A.fs==='all'||m.status===A.fs)&&(A.fc==='all'||m.court===A.fc));
+ return`<div class="flt"><select data-fl="fs">${[['all','全状態'],['live','試合中'],['wait','待機'],['done','終了']].map(([k,l])=>`<option value="${k}" ${A.fs===k?'selected':''}>${l}</option>`).join('')}</select><select data-fl="fc"><option value="all">全コート</option>${S.courts.map(c=>`<option value="${c.id}" ${A.fc===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select></div>${grid(S,L)}`}
+const vCourt=S=>`<div class="scr"><table><tr><th>順</th><th>試合</th><th>コート</th><th>担当</th></tr>${[...S.matches].sort((x,y)=>x.day-y.day||x.order-y.order).map(m=>`<tr><td><input type="number" min="1" value="${m.order}" data-f="order" data-id="${m.id}" style="width:56px"></td><td>${m.day}日 ${m.ev} ${m.rn}(${m.i+1})<br><small>${tname(S,m.a)} vs ${tname(S,m.b)}</small></td><td><select data-f="court" data-id="${m.id}">${opts(S.courts.map(c=>[c.id,c.name]),m.court,'未定')}</select></td><td><select data-f="ref" data-id="${m.id}">${opts(S.staff.map(s=>[s.id,s.name+'('+s.role+')']),m.ref,'未定')}</select></td></tr>`).join('')}</table></div>`;
+const vDraw=S=>`<p class="sub">ペア名・所属を修正できます。対戦の組み合わせ構造は初期データのままです。</p><div class="scr"><table><tr><th>種目</th><th>#</th><th>ペア名</th><th>所属</th></tr>${S.teams.map(t=>`<tr><td>${t.ev}</td><td>${t.seed}</td><td><input value="${esc(t.name)}" data-tid="${t.id}" data-tf="name"></td><td><input value="${esc(t.affil)}" data-tid="${t.id}" data-tf="affil"></td></tr>`).join('')}</table></div><button data-reset class="dng">サンプルデータに戻す</button>`;
+const vStaff=S=>`<div class="flt"><input id="sn" placeholder="氏名"><select id="sr"><option>審判</option><option>記録</option><option>進行</option></select><button data-addstaff class="pri">追加</button></div>${S.staff.map(s=>`<div class="srow"><span>${esc(s.name)} <small>${s.role}</small></span><button data-delstaff="${s.id}">削除</button></div>`).join('')||'<div class="empty">担当者がいません</div>'}`;
+// 入力方式の初期値: 本部が結果入力で確定した試合は「本部」、それ以外は「審判」
+const defPM=m=>m.status==='done'&&m.mode==='result'?'hq':'ref';
+const rfInit=m=>({ga:m.ga,gb:m.gb,games:Array.from({length:2*need(m)-1},(_,i)=>({a:m.games?.[i]?.a??null,b:m.games?.[i]?.b??null})),win:m.win?(m.win===m.a?'a':'b'):null,how:m.how||'normal'});
+const inum=(v,a)=>`<input type="number" inputmode="numeric" min="0" ${a} value="${v??''}">`;
+const sb=(S,m,k)=>`<div class="sb"><b>${sv(m,k)}${tname(S,m[k])}</b><b class="g">${m['g'+k]}</b><b class="p">${m.status==='wait'?'':m['p'+k]}</b></div>`;
+function refBody(S,m){const fin=isFinal(m),st=m.status!=='wait'||m.hist.length>0,sk=server(m);
+ return`${m.status==='done'&&m.mode==='result'?`<div class="bn">本部が結果入力で確定済みです(${HOW[m.how]})。訂正は「本部」タブから行ってください。</div>`:''}
+ ${fin&&m.status==='live'?`<div class="bn f">FINAL ・ ${m.fp}ポイント先取 ・ 合計${m.pa+m.pb}ポイント<br>サーブ: ${sk==='a'?'A':'B'}側 ${tname(S,m[sk])}</div>`:''}
+ ${m.chg&&m.status==='live'?'<div class="bn c">🔄 チェンジサイズ(コート交代) <button data-chgok>完了</button></div>':''}
+ <div class="big"><button data-pt="a" ${m.status==='done'?'disabled':''}>A +1</button><button data-pt="b" ${m.status==='done'?'disabled':''}>B +1</button><button class="u" data-undo ${m.hist.length?'':'disabled'}>↩ 1ポイント戻す(訂正)</button></div>
+ <div class="lbl">試合形式${st?'(開始後は変更不可)':''}</div><div class="sg">${[5,7,9].map(f=>`<button class="${m.fmt===f?'on':''}" data-fmt="${f}" ${st?'disabled':''}>${f}ゲーム</button>`).join('')}</div>
+ <div class="lbl">ファイナル${fin?'(ファイナル中は変更不可)':''}</div><div class="sg">${[7,4].map(p=>`<button class="${m.fp===p?'on':''}" data-fp="${p}" ${fin?'disabled':''}>${p}ポイント先取</button>`).join('')}</div>
+ <div class="lbl">状態</div><div class="sg">${['wait','live','done'].map(s=>`<button class="${m.status===s?'on':''}" data-st="${s}">${SL[s]}</button>`).join('')}</div>`}
+const winBox=(S,m,r)=>{const n=need(m),w=r.ga===n&&r.gb<n?'a':r.gb===n&&r.ga<n?'b':null;return`<div id="rfw" class="bn ${w?'f':''}">${w?`${w.toUpperCase()}　${tname(S,m[w])}(カウントから自動判定)`:'カウントを入力してください'}</div>`};
+// カウント変更時は再描画せず、内訳行の表示/非表示・ラベル・勝者表示だけを更新する(Tab移動で入力欄が消えないように)
+function hqSync(){const S=get(),m=mt(S),r=A.rf,n=need(m),tot=r.ga+r.gb,fin=tot===2*n-1;
+ document.querySelectorAll('.rg').forEach((el,i)=>{el.hidden=i>=tot;el.firstElementChild.textContent=fin&&i===tot-1?'FINAL':'第'+(i+1)+'ゲーム'});
+ const h=$('#rgl');if(h)h.hidden=!tot;const w=$('#rfw');if(w&&r.how==='normal')w.outerHTML=winBox(S,m,r)}
+function hqBody(S,m){if(A.rid!==m.id){A.rf=rfInit(m);A.rid=m.id}
+ const r=A.rf,n=need(m),tot=r.ga+r.gb,wo=r.how==='wo',nx=nextOf(S,m);
+ return`${m.status==='live'&&(m.log.length||m.pa||m.pb)?'<div class="bn">進行入力の途中経過(ポイント記録)があります。確定すると破棄されます。</div>':''}
+ <div class="lbl">終了理由</div><select data-rf="how" class="full">${Object.entries(HOW).map(([k,l])=>`<option value="${k}" ${r.how===k?'selected':''}>${l}</option>`).join('')}</select>
+ <div class="lbl">${wo?'不戦勝のスコアは 0-0 で記録されます':`最終ゲームカウント(${m.fmt}ゲームマッチ・${n}ゲーム先取)`}</div>
+ ${['a','b'].map(k=>`<div class="rfr"><b>${k.toUpperCase()}　${tname(S,m[k])}</b>${inum(r['g'+k],`max="${n}" data-rf="g${k}" ${wo?'disabled':''}`)}</div>`).join('')}
+ <div class="lbl">勝者</div>${r.how==='normal'?winBox(S,m,r)
+  :`<div class="sg">${['a','b'].map(k=>`<button class="${r.win===k?'on':''}" data-rwin="${k}">${k.toUpperCase()} ${tname(S,m[k])}</button>`).join('')}</div>`}
+ ${wo?'':`<div class="lbl" id="rgl" ${tot?'':'hidden'}>ゲーム内訳(点数。入力する場合は全ゲーム分/不要なら空欄)</div>${r.games.map((g,i)=>{const fin=tot===2*n-1&&i===tot-1;
+  return`<div class="rg" ${i<tot?'':'hidden'}><span>${fin?'FINAL':'第'+(i+1)+'ゲーム'}</span>${inum(g.a,`data-rg="${i}" data-rk="a" placeholder="A"`)}<i>-</i>${inum(g.b,`data-rg="${i}" data-rk="b" placeholder="B"`)}</div>`}).join('')}`}
+ ${nx?`<div class="sub">勝者は ${nx.ev} ${nx.rn}(${nx.i+1}) の${m.i%2?'B':'A'}側へ進みます</div>`:'<div class="sub">決勝です。勝者が優勝になります</div>'}
+ ${A.rerr?`<div class="bn err">${esc(A.rerr)}</div>`:''}
+ <div class="sg"><button class="pri" data-hqok>結果を確定</button>${m.status==='done'?'<button class="dng" data-hqclear>結果を取り消す</button>':''}</div>`}
+function panel(S,m){const reason=m.status==='done'&&m.how&&m.how!=='normal';
+ return`<div class="panel"><div class="sw"><b>${esc(cname(S,m.court))}・${m.ev} ${m.rn}(${m.i+1})</b><button data-close>閉じる</button></div>
+ <div class="seg"><button class="${A.pm==='ref'?'on':''}" data-pm="ref">審判(進行入力)</button><button class="${A.pm==='hq'?'on':''}" data-pm="hq">本部(結果入力)</button></div>
+ <div class="bd"><span class="pl">${m.fmt}ゲームマッチ(${need(m)}先取)</span>${isFinal(m)?'<span class="pl fin">FINAL</span>':''}<span class="pl">${SL[m.status]}</span>${reason?`<span class="pl dq">${HOW[m.how]}</span>`:''}</div>
+ <div class="sb h"><span></span><span>ゲーム</span><span>${isFinal(m)?'FINAL':'ポイント'}</span></div>${sb(S,m,'a')}${sb(S,m,'b')}
+ ${A.pm==='hq'?hqBody(S,m):refBody(S,m)}</div>`}
+function gate(){$('#app').innerHTML=`<form class="gate"><h2>運営ページ</h2><p>パスコードを入力してください</p><input name="pc" type="password" inputmode="numeric" autocomplete="off" autofocus><button class="pri">開く</button><p class="er"></p><a href="/live">閲覧ページへ</a></form>`}
+function render(){if(sessionStorage.getItem('stt:auth')!=='1')return gate();const S=get();if(!S)return;const m=A.sel&&mt(S);
+ $('#app').innerHTML=`<header class="top"><b>🎾 運営</b><div class="pg"><a href="/live">閲覧</a><a class="on" href="/admin">運営</a></div></header><div class="tabs">${TABS.map(([k,l])=>`<button class="${A.tab===k?'on':''}" data-t="${k}">${l}</button>`).join('')}</div><main>${{score:vScore,court:vCourt,draw:vDraw,staff:vStaff}[A.tab](S)}</main><div id="ov" class="${m?'open':''}">${m?panel(S,m):''}</div>`}
+document.addEventListener('submit',e=>{e.preventDefault();if(e.target.pc.value===PASS){sessionStorage.setItem('stt:auth','1');render()}else e.target.querySelector('.er').textContent='パスコードが違います'});
+document.addEventListener('click',e=>{const t=e.target,g=s=>t.closest(s);
+ if(g('[data-t]')){A.tab=g('[data-t]').dataset.t;return render()}
+ if(g('[data-reset]')){if(confirm('すべてのデータをサンプルに戻します。よろしいですか?'))reset();return}
+ if(g('[data-addstaff]')){const n=$('#sn').value.trim();if(n)update(S=>S.staff.push({id:'s'+Date.now(),name:n,role:$('#sr').value}));return}
+ if(g('[data-delstaff]')){const id=g('[data-delstaff]').dataset.delstaff;update(S=>{S.staff=S.staff.filter(s=>s.id!==id);S.matches.forEach(m=>{if(m.ref===id)m.ref=null})});return}
+ if(!$('#ov'))return;
+ if(t.id==='ov'||g('[data-close]')){A.sel=null;A.rid=null;return render()}
+ if(g('[data-pm]')){A.pm=g('[data-pm]').dataset.pm;A.rid=null;A.rerr='';return render()}
+ if(g('[data-rwin]')){A.rf.win=g('[data-rwin]').dataset.rwin;A.rerr='';return render()}
+ if(g('[data-hqok]')){const S=get(),m=mt(S),c=checkResult(m,A.rf);if(c.err){A.rerr=c.err;return render()}
+  const nx=nextOf(S,m),ask=[];
+  if(m.status!=='done'&&(m.log.length||m.pa||m.pb))ask.push('進行入力の途中経過(ポイント記録)は破棄されます。');
+  if(nx&&started(nx)&&m.win!==m[c.res.win])ask.push(`次戦(${nx.rn}(${nx.i+1}))は対戦相手が変わるため、入力済みのスコアが消えて未開始に戻ります。`);
+  if(ask.length&&!confirm(ask.join('\n')+'\n結果を確定しますか?'))return;
+  A.rerr='';A.rid=null;update(S=>applyResult(S,mt(S),c.res));toast('✅ 結果を確定しました');return}
+ if(g('[data-hqclear]')){const S=get(),m=mt(S),nx=nextOf(S,m);
+  if(!confirm('この試合の結果を取り消して未開始に戻します。'+(nx&&started(nx)?'\n次戦も入力済みのスコアが消えて未開始に戻ります。':'')+'\nよろしいですか?'))return;
+  A.rerr='';A.rid=null;update(S=>clearResult(S,mt(S)));return}
+ if(g('#ov .panel')){if(!g('button'))return;let chg=false;
+  update(S=>{const m=mt(S);if(g('[data-pt]'))chg=addPoint(S,m,g('[data-pt]').dataset.pt);else if(g('[data-undo]'))undo(S,m);else if(g('[data-chgok]'))m.chg=false;
+   else if(g('[data-fmt]'))m.fmt=+g('[data-fmt]').dataset.fmt;else if(g('[data-fp]'))m.fp=+g('[data-fp]').dataset.fp;else if(g('[data-st]'))setStatus(S,m,g('[data-st]').dataset.st)});
+  if(chg)toast('🔄 チェンジサイズ(コート交代)');return}
+ if(A.tab==='score'&&g('.card[data-id]')){A.sel=+g('.card[data-id]').dataset.id;A.pm=defPM(mt(get()));A.rid=null;A.rerr='';render()}});
+document.addEventListener('input',e=>{const t=e.target,d=t.dataset;if(d.rg!==undefined&&A.rf)A.rf.games[+d.rg][d.rk]=t.value===''?null:Math.trunc(+t.value)});
+document.addEventListener('change',e=>{const t=e.target,d=t.dataset;
+ if(d.rf&&A.rf){const r=A.rf,n=need(mt(get()));
+  if(d.rf==='how'){r.how=t.value;if(r.how==='wo')r.ga=r.gb=0}else r[d.rf]=Math.max(0,Math.min(n,Math.trunc(+t.value)||0));
+  A.rerr='';if(d.rf==='how')render();else{const e=$('.bn.err');if(e)e.remove();hqSync()}}
+ else if(d.fl){A[d.fl]=t.value;render()}
+ else if(d.f)update(S=>{const m=S.matches.find(x=>x.id===+d.id);m[d.f]=d.f==='order'?+t.value||1:t.value||null});
+ else if(d.tid)update(S=>{team(S,d.tid)[d.tf]=t.value.trim()})});
+init().then(()=>{onChange(render);render()});render();
