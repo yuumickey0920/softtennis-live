@@ -6,20 +6,20 @@ export const server=m=>Math.floor((m.pa+m.pb+1)/2)%2===0?'a':'b'; // ファイ�
 export const ptl=(a,b)=>a>=3&&b>=3?(a===b?'デュース':a>b?'A アド':'B アド'):a+'-'+b;
 export const cur=m=>isFinal(m)?m.pa+'-'+m.pb:ptl(m.pa,m.pb);
 export const team=(S,id)=>S.teams.find(t=>t.id===id);
-const snap=m=>({ga:m.ga,gb:m.gb,pa:m.pa,pb:m.pb,status:m.status,win:m.win,chg:m.chg,how:m.how??null,mode:m.mode??null,n:m.log.length,gl:(m.games??[]).length});
+const snap=m=>({ga:m.ga,gb:m.gb,pa:m.pa,pb:m.pb,status:m.status,win:m.win,chg:m.chg,how:m.how??null,mode:m.mode??null,t0:m.t0??null,t1:m.t1??null,n:m.log.length,gl:(m.games??[]).length});
 const push=m=>{m.hist.push(snap(m));if(m.hist.length>300)m.hist.shift()};
 // ポイント加算。戻り値=チェンジサイズのタイミングか(通常: 奇数ゲーム終了時 / ファイナル: 合計6の倍数)
 export function addPoint(S,m,k){if(m.status==='done')return false;push(m);
- const fin=isFinal(m),T=fin?m.fp:4,o=k==='a'?'b':'a';m.chg=false;m.games??=[];if(m.status==='wait')m.status='live';
+ const fin=isFinal(m),T=fin?m.fp:4,o=k==='a'?'b':'a';m.chg=false;m.games??=[];if(m.status==='wait')m.status='live';m.t0??=Date.now();
  m.log.push({k,g:m.ga+m.gb,f:fin});m['p'+k]++;
  if(m['p'+k]>=T&&m['p'+k]-m['p'+o]>=2){m.games.push({a:m.pa,b:m.pb,f:fin});m['g'+k]++;m.pa=m.pb=0;
-  if(m['g'+k]>=need(m)){m.status='done';m.win=m[k];m.how='normal';m.mode='point'}else if((m.ga+m.gb)%2===1)m.chg=true;
+  if(m['g'+k]>=need(m)){m.status='done';m.win=m[k];m.how='normal';m.mode='point';m.t1=Date.now()}else if((m.ga+m.gb)%2===1)m.chg=true;
  }else if(fin&&(m.pa+m.pb)%6===0)m.chg=true;
  sync(S);return m.chg}
 export function undo(S,m){const s=m.hist.pop();if(!s)return;const{n,gl,...r}=s;Object.assign(m,r);m.log.length=n;m.games??=[];m.games.length=gl;sync(S)}
-export function setStatus(S,m,s){push(m);m.status=s;m.win=s==='done'&&m.ga!==m.gb?(m.ga>m.gb?m.a:m.b):null;m.how=m.win?'normal':null;m.mode=m.win?'point':null;m.chg=false;sync(S)}
+export function setStatus(S,m,s){push(m);m.status=s;m.win=s==='done'&&m.ga!==m.gb?(m.ga>m.gb?m.a:m.b):null;m.how=m.win?'normal':null;m.mode=m.win?'point':null;m.chg=false;if(s!=='wait')m.t0??=Date.now();m.t1=s==='done'?(m.t1??Date.now()):null;if(s==='wait')m.t0=null;sync(S)}
 // 試合を未開始に戻す(スコア・内訳・ログを消す)
-export const resetMatch=m=>{Object.assign(m,{win:null,status:'wait',ga:0,gb:0,pa:0,pb:0,chg:false,how:null,mode:null,games:[]});m.log.length=0;m.hist.length=0};
+export const resetMatch=m=>{Object.assign(m,{win:null,status:'wait',ga:0,gb:0,pa:0,pb:0,chg:false,how:null,mode:null,games:[],t0:null,t1:null});m.log.length=0;m.hist.length=0};
 export const started=m=>m.status!=='wait'||m.ga||m.gb||m.pa||m.pb||m.log.length>0;
 export const nextOf=(S,m)=>S.matches.find(y=>y.ev===m.ev&&y.r===m.r+1&&y.i===Math.floor(m.i/2));
 // 勝者を次ラウンドへ反映。対戦相手が変わった次戦が既に始まっていたら、その試合は未開始に戻す。
@@ -58,7 +58,7 @@ export function checkResult(m,r){const n=need(m),how=r.how||'normal';let ga=r.ga
   if(win!=='a'&&win!=='b')return{err:'勝者(A/B)を選択してください'}}
  return{res:{ga,gb,games,win,how}}}
 // 結果を確定: 状態を終了にして勝者を次ラウンドへ反映。進行入力の途中経過(ポイント・ログ)は破棄する。
-export function applyResult(S,m,res){Object.assign(m,{ga:res.ga,gb:res.gb,pa:0,pb:0,status:'done',win:m[res.win],how:res.how,mode:'result',games:res.games,chg:false});
+export function applyResult(S,m,res){Object.assign(m,{ga:res.ga,gb:res.gb,pa:0,pb:0,status:'done',win:m[res.win],how:res.how,mode:'result',games:res.games,chg:false,t0:res.t0??m.t0??null,t1:res.t1??Date.now()});
  m.log.length=0;m.hist.length=0;sync(S)}
 // 結果を取り消して未開始に戻す(次戦が始まっていれば次戦も戻る)
 export function clearResult(S,m){resetMatch(m);sync(S)}

@@ -1,7 +1,7 @@
 // 閲覧ページ(/live): 表示のみ。編集系UIは持たない。
 import './style.css';
 import {init,get,onChange} from './data/index.js';
-import {esc,cname,sname,tname,card,grid} from './ui.js';
+import {esc,cname,sname,tname,card,grid,tspan} from './ui.js';
 import {HOW} from './rules.js';
 const $=s=>document.querySelector(s),V={tab:'now',ev:null,sel:null};
 const TABS=[['now','速報'],['court','コート別'],['draw','ドロー'],['sheet','採点票']];
@@ -13,10 +13,10 @@ function vDraw(S){const evs=[...new Set(S.matches.map(m=>m.ev))];V.ev??=evs[0];c
 function vSheet(S){const L=S.matches.filter(m=>m.a&&m.b&&m.status!=='wait');if(!L.length)return'<div class="empty">採点票はまだありません</div>';
  const m=L.find(x=>x.id===V.sel)??L.find(x=>x.status==='live')??L[0],g={};m.log.forEach(e=>(g[e.g]??=[]).push(e));
  const opt=L.map(x=>`<option value="${x.id}" ${x.id===m.id?'selected':''}>${x.ev} ${x.rn}(${x.i+1}) ${esc(cname(S,x.court))}</option>`).join('');
- return`<select id="sel" class="full">${opt}</select><div class="card sheet"><div class="rd">${m.fmt}ゲームマッチ(${(m.fmt+1)/2}先取) ・ ${esc(cname(S,m.court))} ・ 審判 ${esc(sname(S,m.ref))}${m.status==='done'&&m.how&&m.how!=='normal'?' ・ <b>'+HOW[m.how]+'</b>':''}</div>
+ return`<select id="sel" class="full">${opt}</select><div class="card sheet"><div class="rd">${m.fmt}ゲームマッチ(${(m.fmt+1)/2}先取) ・ ${esc(cname(S,m.court))} ・ 審判 ${esc(sname(S,m.ref))}${tspan(m)?' ・ '+tspan(m):''}${m.status==='done'&&m.how&&m.how!=='normal'?' ・ <b>'+HOW[m.how]+'</b>':''}</div>
  <div class="sb"><b>${tname(S,m.a)}</b><b class="g">${m.ga}</b></div><div class="sb"><b>${tname(S,m.b)}</b><b class="g">${m.gb}</b></div></div>
  ${Object.entries(g).map(([n,p])=>{const a=p.filter(e=>e.k==='a').length;return`<div class="gr"><div class="sw"><b>${p[0].f?'FINAL':'第'+(+n+1)+'ゲーム'}</b><span>${a} - ${p.length-a}</span></div><div class="ch">${p.map(e=>`<i class="${e.k}">${e.k==='a'?'A':'B'}</i>`).join('')}</div></div>`}).join('')||(m.games?.length?m.games.map((x,i)=>`<div class="gr"><div class="sw"><b>${x.f?'FINAL':'第'+(i+1)+'ゲーム'}</b><span>${x.a} - ${x.b}</span></div></div>`).join(''):'<div class="empty">まだポイントがありません</div>')}`}
-function render(){const S=get();$('#app').innerHTML=`<header class="top"><b>🎾 ${esc(S.tournament.name)}</b><div class="pg"><a class="on" href="/live">閲覧</a><a href="/admin">運営</a></div></header><main>${{now:vNow,court:vCourt,draw:vDraw,sheet:vSheet}[V.tab](S)}</main><nav>${TABS.map(([k,l])=>`<button class="${V.tab===k?'on':''}" data-t="${k}">${l}</button>`).join('')}</nav>`}
+function render(){const S=get();$('#app').innerHTML=`<header class="top"><b>🎾 ${esc(S.tournament.name)}</b></header><main>${{now:vNow,court:vCourt,draw:vDraw,sheet:vSheet}[V.tab](S)}</main><nav>${TABS.map(([k,l])=>`<button class="${V.tab===k?'on':''}" data-t="${k}">${l}</button>`).join('')}</nav>`}
 document.addEventListener('click',e=>{const g=s=>e.target.closest(s);
  if(g('[data-t]')){V.tab=g('[data-t]').dataset.t;render();scrollTo(0,0)}
  else if(g('[data-ev]')){V.ev=g('[data-ev]').dataset.ev;render()}

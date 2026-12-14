@@ -1,11 +1,26 @@
 // 運営ページ(/admin): パスコード解除後に操作できる。
 import './style.css';
 import {init,get,update,reset,onChange} from './data/index.js';
-import {esc,cname,sname,tname,sv,card,grid,toast} from './ui.js';
+import {esc,cname,sname,tname,sv,card,grid,toast,hm} from './ui.js';
+import {qrSvg} from './qr.js';
 import {SL,HOW,need,isFinal,server,addPoint,undo,setStatus,team,checkResult,applyResult,clearResult,nextOf,started} from './rules.js';
 const PASS=String(import.meta.env.VITE_ADMIN_PASSCODE||'1234'),$=s=>document.querySelector(s);
-const A={tab:'score',sel:null,fs:'all',fc:'all',pm:'ref',rf:null,rid:null,rerr:''},mt=S=>S.matches.find(m=>m.id===A.sel);
-const TABS=[['score','スコア'],['court','コート割当'],['draw','ドロー編集'],['staff','担当者']];
+const A={tab:'score',sel:null,fs:'all',fc:'all',pm:'ref',rf:null,rid:null,rerr:'',qrbig:false},mt=S=>S.matches.find(m=>m.id===A.sel);
+const TABS=[['score','スコア'],['court','コート割当'],['draw','ドロー編集'],['staff','担当者'],['share','共有・QR']];
+// ロック: タブを閉じるまで維持(sessionStorage)。「この端末で維持」を選ぶと localStorage にも保存して再ロックまで維持。
+const unlocked=()=>{try{return sessionStorage.getItem('stt:auth')==='1'||localStorage.getItem('stt:auth:keep')==='1'}catch{return false}};
+const lock=()=>{try{sessionStorage.removeItem('stt:auth');localStorage.removeItem('stt:auth:keep')}catch{}};
+// 閲覧用URL。独自ドメイン等にしたい場合は VITE_PUBLIC_BASE_URL を設定。
+const liveUrl=()=>(String(import.meta.env.VITE_PUBLIC_BASE_URL||location.origin).replace(/\/$/,''))+'/live';
+const isLocalDB=import.meta.env.VITE_DATA_PROVIDER!=='supabase';
+const vShare=S=>{const u=liveUrl();return`<h3>大会名</h3><input class="full" data-tn value="${esc(S.tournament.name)}">
+ <h3>閲覧用(/live)のURL</h3><p class="sub">観戦者・選手・関係者に共有するURLです。閲覧専用で、操作や管理の画面は含まれません。</p>
+ <div class="urlbox"><input id="lu" readonly value="${esc(u)}" aria-label="閲覧用URL"><button class="pri" data-copy>コピー</button></div>
+ <div class="qrcard"><div class="qrsvg">${qrSvg(u)}</div><div class="qrcap">${esc(S.tournament.name)}<br><small>スマホで読み取るとライブ速報が開きます</small></div></div>
+ <div class="sg"><button data-qrbig>大きく表示(会場掲示)</button><button data-qrprint>印刷</button></div>
+ ${isLocalDB?'<div class="bn warn">⚠ いまはブラウザ内保存(ローカル)で動作しています。<br>別端末のスマホへリアルタイムでスコアを届けるには外部DB連携が必要です。<br><small>Supabase / Firebase などの無料枠DBへ差し込めます。同じ端末・同じブラウザの /live にはすぐ反映されます。</small></div>':''}`};
+const qrOverlay=S=>`<div id="qrov"><div class="qrbox"><div class="qrt">${esc(S.tournament.name)}</div><div class="qrbig">${qrSvg(liveUrl())}</div><div class="qru">${esc(liveUrl())}</div><p class="qrs">スマホのカメラで読み取ってください</p><div class="qrbtn"><button data-qrprint>印刷</button><button class="pri" data-qrclose>閉じる</button></div></div></div>`;
+async function copyText(t){try{await navigator.clipboard.writeText(t)}catch{const i=$('#lu');i.select();document.execCommand('copy')}toast('📋 URLをコピーしました')}
 const opts=(L,v,none)=>`<option value="">${none}</option>`+L.map(([id,n])=>`<option value="${id}" ${id===v?'selected':''}>${esc(n)}</option>`).join('');
 function vScore(S){const L=S.matches.filter(m=>m.a&&m.b&&(A.fs==='all'||m.status===A.fs)&&(A.fc==='all'||m.court===A.fc));
  return`<div class="flt"><select data-fl="fs">${[['all','全状態'],['live','試合中'],['wait','待機'],['done','終了']].map(([k,l])=>`<option value="${k}" ${A.fs===k?'selected':''}>${l}</option>`).join('')}</select><select data-fl="fc"><option value="all">全コート</option>${S.courts.map(c=>`<option value="${c.id}" ${A.fc===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select></div>${grid(S,L)}`}
@@ -14,7 +29,8 @@ const vDraw=S=>`<p class="sub">ペア名・所属を修正できます。対戦�
 const vStaff=S=>`<div class="flt"><input id="sn" placeholder="氏名"><select id="sr"><option>審判</option><option>記録</option><option>進行</option></select><button data-addstaff class="pri">追加</button></div>${S.staff.map(s=>`<div class="srow"><span>${esc(s.name)} <small>${s.role}</small></span><button data-delstaff="${s.id}">削除</button></div>`).join('')||'<div class="empty">担当者がいません</div>'}`;
 // 入力方式の初期値: 本部が結果入力で確定した試合は「本部」、それ以外は「審判」
 const defPM=m=>m.status==='done'&&m.mode==='result'?'hq':'ref';
-const rfInit=m=>({ga:m.ga,gb:m.gb,games:Array.from({length:2*need(m)-1},(_,i)=>({a:m.games?.[i]?.a??null,b:m.games?.[i]?.b??null})),win:m.win?(m.win===m.a?'a':'b'):null,how:m.how||'normal'});
+const rfInit=m=>({ga:m.ga,gb:m.gb,games:Array.from({length:2*need(m)-1},(_,i)=>({a:m.games?.[i]?.a??null,b:m.games?.[i]?.b??null})),win:m.win?(m.win===m.a?'a':'b'):null,how:m.how||'normal',t0:m.t0?hm(m.t0).padStart(5,'0'):'',t1:m.status==='done'&&m.t1?hm(m.t1).padStart(5,'0'):''});
+const toMs=s=>{if(!/^\d{1,2}:\d{2}$/.test(s||''))return null;const[h,mi]=s.split(':').map(Number),d=new Date();d.setHours(h,mi,0,0);return d.getTime()};
 const inum=(v,a)=>`<input type="number" inputmode="numeric" min="0" ${a} value="${v??''}">`;
 const sb=(S,m,k)=>`<div class="sb"><b>${sv(m,k)}${tname(S,m[k])}</b><b class="g">${m['g'+k]}</b><b class="p">${m.status==='wait'?'':m['p'+k]}</b></div>`;
 function refBody(S,m){const fin=isFinal(m),st=m.status!=='wait'||m.hist.length>0,sk=server(m);
@@ -40,6 +56,7 @@ function hqBody(S,m){if(A.rid!==m.id){A.rf=rfInit(m);A.rid=m.id}
   :`<div class="sg">${['a','b'].map(k=>`<button class="${r.win===k?'on':''}" data-rwin="${k}">${k.toUpperCase()} ${tname(S,m[k])}</button>`).join('')}</div>`}
  ${wo?'':`<div class="lbl" id="rgl" ${tot?'':'hidden'}>ゲーム内訳(点数。入力する場合は全ゲーム分/不要なら空欄)</div>${r.games.map((g,i)=>{const fin=tot===2*n-1&&i===tot-1;
   return`<div class="rg" ${i<tot?'':'hidden'}><span>${fin?'FINAL':'第'+(i+1)+'ゲーム'}</span>${inum(g.a,`data-rg="${i}" data-rk="a" placeholder="A"`)}<i>-</i>${inum(g.b,`data-rg="${i}" data-rk="b" placeholder="B"`)}</div>`}).join('')}`}
+ <div class="lbl">試合時刻(任意。空欄の開始は記録なし、終了は確定時刻)</div><div class="rgt"><span>開始</span><input type="time" data-rt="t0" value="${r.t0||''}"><i>〜</i><input type="time" data-rt="t1" value="${r.t1||''}"><span></span></div>
  ${nx?`<div class="sub">勝者は ${nx.ev} ${nx.rn}(${nx.i+1}) の${m.i%2?'B':'A'}側へ進みます</div>`:'<div class="sub">決勝です。勝者が優勝になります</div>'}
  ${A.rerr?`<div class="bn err">${esc(A.rerr)}</div>`:''}
  <div class="sg"><button class="pri" data-hqok>結果を確定</button>${m.status==='done'?'<button class="dng" data-hqclear>結果を取り消す</button>':''}</div>`}
@@ -49,12 +66,17 @@ function panel(S,m){const reason=m.status==='done'&&m.how&&m.how!=='normal';
  <div class="bd"><span class="pl">${m.fmt}ゲームマッチ(${need(m)}先取)</span>${isFinal(m)?'<span class="pl fin">FINAL</span>':''}<span class="pl">${SL[m.status]}</span>${reason?`<span class="pl dq">${HOW[m.how]}</span>`:''}</div>
  <div class="sb h"><span></span><span>ゲーム</span><span>${isFinal(m)?'FINAL':'ポイント'}</span></div>${sb(S,m,'a')}${sb(S,m,'b')}
  ${A.pm==='hq'?hqBody(S,m):refBody(S,m)}</div>`}
-function gate(){$('#app').innerHTML=`<form class="gate"><h2>運営ページ</h2><p>パスコードを入力してください</p><input name="pc" type="password" inputmode="numeric" autocomplete="off" autofocus><button class="pri">開く</button><p class="er"></p><a href="/live">閲覧ページへ</a></form>`}
-function render(){if(sessionStorage.getItem('stt:auth')!=='1')return gate();const S=get();if(!S)return;const m=A.sel&&mt(S);
- $('#app').innerHTML=`<header class="top"><b>🎾 運営</b><div class="pg"><a href="/live">閲覧</a><a class="on" href="/admin">運営</a></div></header><div class="tabs">${TABS.map(([k,l])=>`<button class="${A.tab===k?'on':''}" data-t="${k}">${l}</button>`).join('')}</div><main>${{score:vScore,court:vCourt,draw:vDraw,staff:vStaff}[A.tab](S)}</main><div id="ov" class="${m?'open':''}">${m?panel(S,m):''}</div>`}
-document.addEventListener('submit',e=>{e.preventDefault();if(e.target.pc.value===PASS){sessionStorage.setItem('stt:auth','1');render()}else e.target.querySelector('.er').textContent='パスコードが違います'});
+function gate(){$('#app').innerHTML=`<form class="gate"><h2>運営ページ</h2><p>パスコードを入力してください</p><input name="pc" type="password" inputmode="numeric" autocomplete="off" autofocus><label class="keep"><input type="checkbox" name="keep"> この端末でロック解除を維持する</label><button class="pri">開く</button><p class="er"></p><a href="/live">閲覧ページへ</a></form>`}
+function render(){if(!unlocked())return gate();const S=get();if(!S)return;const m=A.sel&&mt(S);
+ $('#app').innerHTML=`<header class="top"><b>🎾 運営</b><div class="hr"><div class="pg"><a href="/live">閲覧</a><a class="on" href="/admin">運営</a></div><button data-lock title="再ロック">🔒</button></div></header><div class="tabs">${TABS.map(([k,l])=>`<button class="${A.tab===k?'on':''}" data-t="${k}">${l}</button>`).join('')}</div><main>${{score:vScore,court:vCourt,draw:vDraw,staff:vStaff,share:vShare}[A.tab](S)}</main><div id="ov" class="${m?'open':''}">${m?panel(S,m):''}</div>${A.qrbig?qrOverlay(S):''}`;document.body.classList.toggle('qp',A.qrbig)}
+document.addEventListener('submit',e=>{e.preventDefault();if(e.target.pc.value===PASS){try{sessionStorage.setItem('stt:auth','1');if(e.target.keep.checked)localStorage.setItem('stt:auth:keep','1')}catch{}render()}else e.target.querySelector('.er').textContent='パスコードが違います'});
 document.addEventListener('click',e=>{const t=e.target,g=s=>t.closest(s);
  if(g('[data-t]')){A.tab=g('[data-t]').dataset.t;return render()}
+ if(g('[data-lock]')){lock();A.sel=null;A.qrbig=false;return render()}
+ if(g('[data-copy]'))return void copyText(liveUrl());
+ if(g('[data-qrbig]')){A.qrbig=true;return render()}
+ if(g('[data-qrclose]')){A.qrbig=false;return render()}
+ if(g('[data-qrprint]')){if(!A.qrbig){A.qrbig=true;render()}return void setTimeout(()=>print(),150)}
  if(g('[data-reset]')){if(confirm('すべてのデータをサンプルに戻します。よろしいですか?'))reset();return}
  if(g('[data-addstaff]')){const n=$('#sn').value.trim();if(n)update(S=>S.staff.push({id:'s'+Date.now(),name:n,role:$('#sr').value}));return}
  if(g('[data-delstaff]')){const id=g('[data-delstaff]').dataset.delstaff;update(S=>{S.staff=S.staff.filter(s=>s.id!==id);S.matches.forEach(m=>{if(m.ref===id)m.ref=null})});return}
@@ -67,6 +89,7 @@ document.addEventListener('click',e=>{const t=e.target,g=s=>t.closest(s);
   if(m.status!=='done'&&(m.log.length||m.pa||m.pb))ask.push('進行入力の途中経過(ポイント記録)は破棄されます。');
   if(nx&&started(nx)&&m.win!==m[c.res.win])ask.push(`次戦(${nx.rn}(${nx.i+1}))は対戦相手が変わるため、入力済みのスコアが消えて未開始に戻ります。`);
   if(ask.length&&!confirm(ask.join('\n')+'\n結果を確定しますか?'))return;
+  c.res.t0=toMs(A.rf.t0);c.res.t1=toMs(A.rf.t1);if(c.res.t0&&c.res.t1&&c.res.t1<c.res.t0){A.rerr='終了時刻が開始時刻より前になっています';return render()}
   A.rerr='';A.rid=null;update(S=>applyResult(S,mt(S),c.res));toast('✅ 結果を確定しました');return}
  if(g('[data-hqclear]')){const S=get(),m=mt(S),nx=nextOf(S,m);
   if(!confirm('この試合の結果を取り消して未開始に戻します。'+(nx&&started(nx)?'\n次戦も入力済みのスコアが消えて未開始に戻ります。':'')+'\nよろしいですか?'))return;
@@ -76,12 +99,14 @@ document.addEventListener('click',e=>{const t=e.target,g=s=>t.closest(s);
    else if(g('[data-fmt]'))m.fmt=+g('[data-fmt]').dataset.fmt;else if(g('[data-fp]'))m.fp=+g('[data-fp]').dataset.fp;else if(g('[data-st]'))setStatus(S,m,g('[data-st]').dataset.st)});
   if(chg)toast('🔄 チェンジサイズ(コート交代)');return}
  if(A.tab==='score'&&g('.card[data-id]')){A.sel=+g('.card[data-id]').dataset.id;A.pm=defPM(mt(get()));A.rid=null;A.rerr='';render()}});
-document.addEventListener('input',e=>{const t=e.target,d=t.dataset;if(d.rg!==undefined&&A.rf)A.rf.games[+d.rg][d.rk]=t.value===''?null:Math.trunc(+t.value)});
+document.addEventListener('input',e=>{const t=e.target,d=t.dataset;if(d.rt&&A.rf)A.rf[d.rt]=t.value;if(d.rg!==undefined&&A.rf)A.rf.games[+d.rg][d.rk]=t.value===''?null:Math.trunc(+t.value)});
 document.addEventListener('change',e=>{const t=e.target,d=t.dataset;
  if(d.rf&&A.rf){const r=A.rf,n=need(mt(get()));
   if(d.rf==='how'){r.how=t.value;if(r.how==='wo')r.ga=r.gb=0}else r[d.rf]=Math.max(0,Math.min(n,Math.trunc(+t.value)||0));
   A.rerr='';if(d.rf==='how')render();else{const e=$('.bn.err');if(e)e.remove();hqSync()}}
  else if(d.fl){A[d.fl]=t.value;render()}
+ else if(d.tn!==undefined)update(S=>{S.tournament.name=t.value.trim()||S.tournament.name})
  else if(d.f)update(S=>{const m=S.matches.find(x=>x.id===+d.id);m[d.f]=d.f==='order'?+t.value||1:t.value||null});
  else if(d.tid)update(S=>{team(S,d.tid)[d.tf]=t.value.trim()})});
 init().then(()=>{onChange(render);render()});render();
+addEventListener('keydown',e=>{if(e.key==='Escape'&&A.qrbig){A.qrbig=false;render()}});

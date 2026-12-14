@@ -9,7 +9,7 @@ export function makeSeed(){const R=rng(7),teams=[],matches=[];let id=1;
   for(let i=0;i<n;i++)teams.push({id:g+(i+1),ev,seed:i+1,name:SUR[(i*3+(g==='W'?5:0))%SUR.length]+GN[i%GN.length]+'/'+SUR[(i*5+2)%SUR.length]+GN[(i+7)%GN.length],affil:'['+AFF[i%8]+']'+ORG[(i*3)%8]});
   const names=n===16?['1R','QF','SF','FR']:['QF','SF','FR'];
   names.forEach((rn,r)=>{for(let i=0;i<n/2**(r+1);i++)matches.push({id:id++,ev,rn,r,i,rr:n===16?r:r+1,a:r===0?g+(i*2+1):null,b:r===0?g+(i*2+2):null,
-   status:'wait',ga:0,gb:0,pa:0,pb:0,win:null,fmt:n===16?[7,7,9,9][r]:[5,7,9][r],fp:7,chg:false,how:null,mode:null,games:[],court:null,order:0,day:1,ref:null,log:[],hist:[]})})}
+   status:'wait',ga:0,gb:0,pa:0,pb:0,win:null,fmt:n===16?[7,7,9,9][r]:[5,7,9][r],fp:7,chg:false,how:null,mode:null,games:[],t0:null,t1:null,court:null,order:0,day:1,ref:null,log:[],hist:[]})})}
  matches.sort((x,y)=>x.rr-y.rr||x.ev.localeCompare(y.ev)||x.i-y.i);
  const cnt={};matches.forEach(m=>{m.day=m.rr<=1?1:2;const k=cnt[m.day]=(cnt[m.day]??-1)+1;m.court=courts[k%4].id;m.order=Math.floor(k/4)+1;m.ref=staff[k%3].id});
  const S={v:1,tournament:{name:'第1回 ソフトテニス オープン',date:'2026-11-07'},courts,staff,teams,matches};sync(S);
@@ -17,4 +17,6 @@ export function makeSeed(){const R=rng(7),teams=[],matches=[];let id=1;
  for(const m of matches){if(!m.a||!m.b)continue;
   if(m.rr===0||(m.rr===1&&m.i<2)){for(let g=0;m.status!=='done'&&g<3000;g++)addPoint(S,m,R()<.5?'a':'b')}
   else if(m.rr===1&&m.i===2){if(m.ev==='男子ダブルス'){for(let g=0;!isFinal(m);g++)game(m,g%2?'b':'a');for(let j=0;j<6;j++)addPoint(S,m,j%2?'b':'a')}else{game(m,'a');game(m,'b');addPoint(S,m,'a');addPoint(S,m,'b')}}}
+ const base=new Date(S.tournament.date+'T09:00:00').getTime();
+ for(const m of matches){if(m.status==='wait')continue;const t=base+((m.day-1)*24*60+(m.order-1)*40)*60000;m.t0=t;if(m.status==='done')m.t1=t+(20+(m.ga+m.gb)*3)*60000}
  return S}
