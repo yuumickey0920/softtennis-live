@@ -1,4 +1,4 @@
-// 運営ページ(/admin): パスコード解除後に操作できる。
+// 運営システム: パスコード解除後に操作できる。(閲覧用は別アプリ。viewer-later/ 参照)
 import './style.css';
 import {init,get,update,reset,onChange} from './data/index.js';
 import {esc,cname,sname,tname,sv,card,grid,toast,hm} from './ui.js';
@@ -10,15 +10,16 @@ const TABS=[['score','スコア'],['court','コート割当'],['draw','ドロー
 // ロック: タブを閉じるまで維持(sessionStorage)。「この端末で維持」を選ぶと localStorage にも保存して再ロックまで維持。
 const unlocked=()=>{try{return sessionStorage.getItem('stt:auth')==='1'||localStorage.getItem('stt:auth:keep')==='1'}catch{return false}};
 const lock=()=>{try{sessionStorage.removeItem('stt:auth');localStorage.removeItem('stt:auth:keep')}catch{}};
-// 閲覧用URL。独自ドメイン等にしたい場合は VITE_PUBLIC_BASE_URL を設定。
-const liveUrl=()=>(String(import.meta.env.VITE_PUBLIC_BASE_URL||location.origin).replace(/\/$/,''))+'/live';
+// 閲覧用(ゲスト向け)アプリのURL。大会ごとに共有タブで入力(または VITE_LIVE_URL)。
+const liveUrl=()=>String(get()?.tournament?.liveUrl||import.meta.env.VITE_LIVE_URL||'').trim();
 const isLocalDB=import.meta.env.VITE_DATA_PROVIDER!=='supabase';
 const vShare=S=>{const u=liveUrl();return`<h3>大会名</h3><input class="full" data-tn value="${esc(S.tournament.name)}">
- <h3>閲覧用(/live)のURL</h3><p class="sub">観戦者・選手・関係者に共有するURLです。閲覧専用で、操作や管理の画面は含まれません。</p>
- <div class="urlbox"><input id="lu" readonly value="${esc(u)}" aria-label="閲覧用URL"><button class="pri" data-copy>コピー</button></div>
- <div class="qrcard"><div class="qrsvg">${qrSvg(u)}</div><div class="qrcap">${esc(S.tournament.name)}<br><small>スマホで読み取るとライブ速報が開きます</small></div></div>
- <div class="sg"><button data-qrbig>大きく表示(会場掲示)</button><button data-qrprint>印刷</button></div>
- ${isLocalDB?'<div class="bn warn">⚠ いまはブラウザ内保存(ローカル)で動作しています。<br>別端末のスマホへリアルタイムでスコアを届けるには外部DB連携が必要です。<br><small>Supabase / Firebase などの無料枠DBへ差し込めます。同じ端末・同じブラウザの /live にはすぐ反映されます。</small></div>':''}`};
+ <h3>閲覧用(ゲスト向け)のURL</h3><p class="sub">観戦者・選手・関係者に共有する、運営システムとは別の「見るだけ」のアプリのURLです。公開したらここに入力してください。</p>
+ <div class="urlbox"><input id="lu" data-lu type="url" inputmode="url" placeholder="https://(閲覧用アプリのURL)" value="${esc(u)}" aria-label="閲覧用URL"><button class="pri" data-copy ${u?'':'disabled'}>コピー</button></div>
+ ${u?'':'<div class="bn">閲覧用アプリはまだ公開されていません。URLを入力するとQRコードを作成できます。</div>'}
+ ${u?`<div class="qrcard"><div class="qrsvg">${qrSvg(u)}</div><div class="qrcap">${esc(S.tournament.name)}<br><small>スマホで読み取るとライブ速報が開きます</small></div></div>
+ <div class="sg"><button data-qrbig>大きく表示(会場掲示)</button><button data-qrprint>印刷</button></div>`:''}
+ ${isLocalDB?'<div class="bn warn">⚠ いまはブラウザ内保存(ローカル)で動作しています。<br>別端末のスマホへリアルタイムでスコアを届けるには外部DB連携が必要です。<br><small>Supabase / Firebase などの無料枠DBへ差し込めます。運営システムと閲覧用は別URLのため、外部DB連携までは閲覧用に反映されません。</small></div>':''}`};
 const qrOverlay=S=>`<div id="qrov"><div class="qrbox"><div class="qrt">${esc(S.tournament.name)}</div><div class="qrbig">${qrSvg(liveUrl())}</div><div class="qru">${esc(liveUrl())}</div><p class="qrs">スマホのカメラで読み取ってください</p><div class="qrbtn"><button data-qrprint>印刷</button><button class="pri" data-qrclose>閉じる</button></div></div></div>`;
 async function copyText(t){try{await navigator.clipboard.writeText(t)}catch{const i=$('#lu');i.select();document.execCommand('copy')}toast('📋 URLをコピーしました')}
 const opts=(L,v,none)=>`<option value="">${none}</option>`+L.map(([id,n])=>`<option value="${id}" ${id===v?'selected':''}>${esc(n)}</option>`).join('');
@@ -66,17 +67,17 @@ function panel(S,m){const reason=m.status==='done'&&m.how&&m.how!=='normal';
  <div class="bd"><span class="pl">${m.fmt}ゲームマッチ(${need(m)}先取)</span>${isFinal(m)?'<span class="pl fin">FINAL</span>':''}<span class="pl">${SL[m.status]}</span>${reason?`<span class="pl dq">${HOW[m.how]}</span>`:''}</div>
  <div class="sb h"><span></span><span>ゲーム</span><span>${isFinal(m)?'FINAL':'ポイント'}</span></div>${sb(S,m,'a')}${sb(S,m,'b')}
  ${A.pm==='hq'?hqBody(S,m):refBody(S,m)}</div>`}
-function gate(){$('#app').innerHTML=`<form class="gate"><h2>運営ページ</h2><p>パスコードを入力してください</p><input name="pc" type="password" inputmode="numeric" autocomplete="off" autofocus><label class="keep"><input type="checkbox" name="keep"> この端末でロック解除を維持する</label><button class="pri">開く</button><p class="er"></p><a href="/live">閲覧ページへ</a></form>`}
+function gate(){$('#app').innerHTML=`<form class="gate"><h2>運営ページ</h2><p>パスコードを入力してください</p><input name="pc" type="password" inputmode="numeric" autocomplete="off" autofocus><label class="keep"><input type="checkbox" name="keep"> この端末でロック解除を維持する</label><button class="pri">開く</button><p class="er"></p></form>`}
 function render(){if(!unlocked())return gate();const S=get();if(!S)return;const m=A.sel&&mt(S);
- $('#app').innerHTML=`<header class="top"><b>🎾 運営</b><div class="hr"><div class="pg"><a href="/live">閲覧</a><a class="on" href="/admin">運営</a></div><button data-lock title="再ロック">🔒</button></div></header><div class="tabs">${TABS.map(([k,l])=>`<button class="${A.tab===k?'on':''}" data-t="${k}">${l}</button>`).join('')}</div><main>${{score:vScore,court:vCourt,draw:vDraw,staff:vStaff,share:vShare}[A.tab](S)}</main><div id="ov" class="${m?'open':''}">${m?panel(S,m):''}</div>${A.qrbig?qrOverlay(S):''}`;document.body.classList.toggle('qp',A.qrbig)}
+ $('#app').innerHTML=`<header class="top"><b>🎾 運営</b><div class="hr"><button data-lock title="再ロック">🔒 ロック</button></div></header><div class="tabs">${TABS.map(([k,l])=>`<button class="${A.tab===k?'on':''}" data-t="${k}">${l}</button>`).join('')}</div><main>${{score:vScore,court:vCourt,draw:vDraw,staff:vStaff,share:vShare}[A.tab](S)}</main><div id="ov" class="${m?'open':''}">${m?panel(S,m):''}</div>${A.qrbig?qrOverlay(S):''}`;document.body.classList.toggle('qp',A.qrbig)}
 document.addEventListener('submit',e=>{e.preventDefault();if(e.target.pc.value===PASS){try{sessionStorage.setItem('stt:auth','1');if(e.target.keep.checked)localStorage.setItem('stt:auth:keep','1')}catch{}render()}else e.target.querySelector('.er').textContent='パスコードが違います'});
 document.addEventListener('click',e=>{const t=e.target,g=s=>t.closest(s);
  if(g('[data-t]')){A.tab=g('[data-t]').dataset.t;return render()}
  if(g('[data-lock]')){lock();A.sel=null;A.qrbig=false;return render()}
- if(g('[data-copy]'))return void copyText(liveUrl());
- if(g('[data-qrbig]')){A.qrbig=true;return render()}
+ if(g('[data-copy]')){if(liveUrl())copyText(liveUrl());return}
+ if(g('[data-qrbig]')){if(!liveUrl())return;A.qrbig=true;return render()}
  if(g('[data-qrclose]')){A.qrbig=false;return render()}
- if(g('[data-qrprint]')){if(!A.qrbig){A.qrbig=true;render()}return void setTimeout(()=>print(),150)}
+ if(g('[data-qrprint]')){if(!liveUrl())return;if(!A.qrbig){A.qrbig=true;render()}return void setTimeout(()=>print(),150)}
  if(g('[data-reset]')){if(confirm('すべてのデータをサンプルに戻します。よろしいですか?'))reset();return}
  if(g('[data-addstaff]')){const n=$('#sn').value.trim();if(n)update(S=>S.staff.push({id:'s'+Date.now(),name:n,role:$('#sr').value}));return}
  if(g('[data-delstaff]')){const id=g('[data-delstaff]').dataset.delstaff;update(S=>{S.staff=S.staff.filter(s=>s.id!==id);S.matches.forEach(m=>{if(m.ref===id)m.ref=null})});return}
@@ -105,6 +106,7 @@ document.addEventListener('change',e=>{const t=e.target,d=t.dataset;
   if(d.rf==='how'){r.how=t.value;if(r.how==='wo')r.ga=r.gb=0}else r[d.rf]=Math.max(0,Math.min(n,Math.trunc(+t.value)||0));
   A.rerr='';if(d.rf==='how')render();else{const e=$('.bn.err');if(e)e.remove();hqSync()}}
  else if(d.fl){A[d.fl]=t.value;render()}
+ else if(d.lu!==undefined){const v=t.value.trim();if(v&&!/^https?:\/\/\S+$/.test(v)){toast('⚠ http:// または https:// で始まるURLを入力してください');t.value=liveUrl();return}update(S=>{S.tournament.liveUrl=v})}
  else if(d.tn!==undefined)update(S=>{S.tournament.name=t.value.trim()||S.tournament.name})
  else if(d.f)update(S=>{const m=S.matches.find(x=>x.id===+d.id);m[d.f]=d.f==='order'?+t.value||1:t.value||null});
  else if(d.tid)update(S=>{team(S,d.tid)[d.tf]=t.value.trim()})});

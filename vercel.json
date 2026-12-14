@@ -4,8 +4,7 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "cleanUrls": true,
-  "rewrites": [
-    { "source": "/live", "destination": "/live/index.html" },
-    { "source": "/admin", "destination": "/admin/index.html" }
+  "redirects": [
+    { "source": "/admin", "destination": "/", "permanent": false }
   ]
 }
