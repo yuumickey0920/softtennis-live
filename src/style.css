@@ -49,3 +49,15 @@ nav{position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-b
 .qrbig{width:100%;max-width:min(88vw,66vh);margin:0 auto}.qru{margin-top:8px;font-size:clamp(14px,2.6vw,22px);word-break:break-all;font-weight:700}.qrs{color:#555;margin:4px 0 12px}.qrbtn{display:flex;gap:8px;justify-content:center}
 @media print{body.qp .top,body.qp .tabs,body.qp main,body.qp #ov,body.qp .qrbtn,body.qp .toast{display:none!important}body.qp #qrov{position:static;padding:0}body.qp{background:#fff}}
 .rgt{display:flex;align-items:center;gap:8px;margin:4px 0}.rgt span{font-size:13px;color:var(--sub)}.rgt input{width:118px;text-align:center}
+
+/* 二者確認・受付 */
+.card.review{outline:2px solid #f2b100}
+.rvg{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.rvg span{background:var(--mc);border-radius:8px;padding:3px 10px;font-size:13px;font-weight:700}
+.cfrow{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}.cfrow button{min-height:56px;font-size:16px;font-weight:800}.cfrow button.on{background:#1f9d55;border-color:#1f9d55;color:#fff}
+.sendbtn{width:100%;min-height:60px;font-size:18px;font-weight:800}.ghost{width:100%;margin-top:8px}
+.cirow{display:flex;align-items:center;gap:8px;padding:9px 2px;border-bottom:1px solid var(--bd)}.cirow .nm{flex:1}.cirow button{min-width:84px}
+.chip{font-size:11px;font-weight:800;padding:2px 9px;border-radius:99px;background:#1f9d5522;color:#1f9d55;white-space:nowrap}.chip.no{background:#d6245f22;color:var(--ac)}
+.cisum{display:flex;justify-content:space-between;align-items:center;margin:14px 2px 6px}.cisum b{font-size:15px}
+.chk{display:flex;gap:10px;align-items:flex-start;margin:12px 0}.chk input{width:22px;min-height:22px;margin-top:2px}
+.cirow[hidden]{display:none}.bn.warn{background:#f2b10040}
+.tabs{overflow-x:auto;scrollbar-width:none}.tabs button{white-space:nowrap;flex:1 0 auto;padding-left:12px;padding-right:12px}

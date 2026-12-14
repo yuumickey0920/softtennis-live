@@ -5,7 +5,7 @@ import {esc,cname,sname,tname,card,grid,tspan} from './ui.js';
 import {HOW} from './rules.js';
 const $=s=>document.querySelector(s),V={tab:'now',ev:null,sel:null};
 const TABS=[['now','速報'],['court','コート別'],['draw','ドロー'],['sheet','採点票']];
-const vNow=S=>{const M=S.matches;return`<h3>🔴 試合中</h3>${grid(S,M.filter(m=>m.status==='live'))}<h3>次の試合</h3>${grid(S,M.filter(m=>m.status==='wait'&&m.a&&m.b).slice(0,4))}<h3>最近の結果</h3>${grid(S,M.filter(m=>m.status==='done').slice(-6).reverse())}`};
+const vNow=S=>{const M=S.matches;return`<h3>🔴 試合中</h3>${grid(S,M.filter(m=>m.status==='live'||m.status==='review'))}<h3>次の試合</h3>${grid(S,M.filter(m=>m.status==='wait'&&m.a&&m.b).slice(0,4))}<h3>最近の結果</h3>${grid(S,M.filter(m=>m.status==='done').slice(-6).reverse())}`};
 const vCourt=S=>S.courts.map(c=>{const ms=S.matches.filter(m=>m.court===c.id).sort((x,y)=>x.day-y.day||x.order-y.order),l=ms.find(m=>m.status==='live'),q=ms.filter(m=>m.status==='wait').slice(0,4);
  return`<h3>${esc(c.name)}</h3>${l?`<div class="list">${card(S,l)}</div>`:'<div class="empty s">試合中の試合なし</div>'}<div class="q">${q.map(m=>`<div data-id="${m.id}"><b>${m.day}日目 #${m.order}</b> ${m.ev} ${m.rn}(${m.i+1}) ${tname(S,m.a)} vs ${tname(S,m.b)}</div>`).join('')}</div>`}).join('');
 function vDraw(S){const evs=[...new Set(S.matches.map(m=>m.ev))];V.ev??=evs[0];const ms=S.matches.filter(m=>m.ev===V.ev),rs=[...new Set(ms.sort((a,b)=>a.r-b.r).map(m=>m.rn))];
