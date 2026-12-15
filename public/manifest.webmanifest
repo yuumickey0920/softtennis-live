@@ -1,0 +1,16 @@
+{
+  "name": "スグライブ 運営システム",
+  "short_name": "スグライブ",
+  "description": "ソフトテニス大会のスコア記録・進行管理",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#2451a2",
+  "theme_color": "#2451a2",
+  "lang": "ja",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
