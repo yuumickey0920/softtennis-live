@@ -1,0 +1,30 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body { @apply bg-slate-50 text-slate-900 antialiased; font-family: system-ui, -apple-system, 'Hiragino Sans', 'Noto Sans JP', 'Yu Gothic UI', Meiryo, sans-serif; }
+}
+
+@layer components {
+  .btn { @apply inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 shadow-sm transition hover:bg-slate-50 active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn-primary { @apply border-brand bg-brand text-white hover:bg-brand-dark; }
+  .btn-danger { @apply border-red-300 text-red-700 hover:bg-red-50; }
+  .btn-sm { @apply min-h-[36px] px-3 py-1.5 text-xs; }
+  .input { @apply min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 placeholder:text-slate-400 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30; }
+  .label { @apply mb-1 block text-sm font-semibold text-slate-700; }
+  .card { @apply rounded-2xl border border-slate-200 bg-white p-5 shadow-sm; }
+  .badge { @apply inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700; }
+  .badge-live { @apply bg-emerald-100 text-emerald-800; }
+  .badge-draft { @apply bg-amber-100 text-amber-800; }
+  .notice { @apply rounded-xl border px-4 py-3 text-sm leading-relaxed; }
+}
+
+/* 大画面表示・印刷: オーバーレイ以外を隠す */
+@media print {
+  body.qr-print > *:not(.qr-overlay-root) { display: none !important; }
+  .qr-overlay-root { position: static !important; }
+  .no-print { display: none !important; }
+  @page { margin: 12mm; }
+}
