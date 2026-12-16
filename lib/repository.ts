@@ -1,6 +1,6 @@
 // データアクセス層。Supabase の環境変数があれば Supabase、なければ(またはデモ中は)ブラウザ内モックを使う。
 import { supabaseConfigured } from './config';
-import type { Entry, EntryInput, Match, MatchPatch, Session, Submission, SubmissionPayload, Tournament, TournamentInput, Umpire } from './types';
+import type { Entry, EntryInput, TournamentSettings, Match, MatchPatch, Session, Submission, SubmissionPayload, Tournament, TournamentInput, Umpire } from './types';
 import type { Side } from './tennisEngine';
 import { createLocalRepository } from './repo-local';
 import { createSupabaseRepository } from './repo-supabase';
@@ -32,6 +32,8 @@ export interface Repository {
   setPublished(id: string, published: boolean): Promise<Tournament>;
   getPasscode(id: string): Promise<string>;
   setPasscode(id: string, code: string): Promise<void>;
+  /** 大会の追加設定(進行表パターン・セルフチェックインON/OFFなど)を保存 */
+  updateSettings(id: string, settings: TournamentSettings): Promise<Tournament>;
 
   // 運営: エントリー・審判(担当者)リスト・試合・選手送信
   listEntries(tid: string): Promise<Entry[]>;
@@ -47,6 +49,13 @@ export interface Repository {
   /** 大会の試合を丸ごと入れ替える(対戦表の作成・作り直し) */
   replaceMatches(tid: string, matches: Match[]): Promise<Match[]>;
   updateMatch(id: string, patch: MatchPatch): Promise<Match>;
+  /** 試合を追加(ドロー作成・団体戦の個別試合) */
+  addMatches(tid: string, matches: Match[]): Promise<Match[]>;
+  deleteMatches(ids: string[]): Promise<void>;
+  /** 受付コード(運営のみ) エントリーID → 4桁コード */
+  listEntryCodes(tid: string): Promise<Record<string, string>>;
+  /** 運営による到着受付の切替 */
+  setCheckedIn(entryId: string, checkedIn: boolean): Promise<void>;
   listSubmissions(tid: string): Promise<Submission[]>;
   setSubmissionStatus(id: string, status: 'approved' | 'rejected'): Promise<void>;
 
@@ -60,6 +69,8 @@ export interface Repository {
   getPublicBoard(tid: string): Promise<{ entries: Entry[]; matches: Match[] } | null>;
   /** 試合・エントリーの更新を購読(更新があれば cb。取得は getPublicBoard で行う) */
   subscribeBoard(tid: string, cb: () => void): () => void;
+  /** 選手・チームのスマホ受付。名前と受付コードが一致すれば到着済みにして、エントリー名を返す。失敗は null */
+  selfCheckIn(tid: string, name: string, code: string): Promise<string | null>;
   /** 選手・ペア側からの結果送信(運営の承認待ちになる)。送れなければ false */
   submitResult(matchId: string, side: Side | null, payload: SubmissionPayload): Promise<boolean>;
 }

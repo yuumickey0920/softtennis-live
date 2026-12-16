@@ -1,12 +1,12 @@
 // ブラウザ内モック(localStorage)。Supabase 未設定時・デモ時に同じ画面フローを動かすための実装。
 // 別端末とは共有されない。
 import type { Repository } from './repository';
-import type { Entry, EntryInput, Match, MatchPatch, Session, Submission, SubmissionPayload, Tournament, TournamentInput, Umpire } from './types';
+import type { Entry, EntryInput, TournamentSettings, Match, MatchPatch, Session, Submission, SubmissionPayload, Tournament, TournamentInput, Umpire } from './types';
 import type { Side } from './tennisEngine';
 import { buildTournament, newVenue, normalizeInput, sumCourts, validatePasscode } from './tournament';
 import { shortId } from './ids';
 import { DEFAULT_PASSCODE } from './config';
-import { autoAssignCourts, buildBracket } from './bracket';
+import { autoAssignCourts, buildBracket, normalizeMatch } from './bracket';
 
 const KEY = 'sugulive:local:v1';
 const EVENT = 'sugulive:local-changed';
@@ -30,14 +30,20 @@ interface Db {
   umpires: Umpire[];
   matches: Match[];
   submissions: Submission[];
+  codes: Record<string, string>;
 }
 
-const empty = (): Db => ({ users: [], orgs: [], tournaments: [], passcodes: {}, sessionUserId: null, demoSeeded: false, entries: [], umpires: [], matches: [], submissions: [] });
+const empty = (): Db => ({ users: [], orgs: [], tournaments: [], passcodes: {}, sessionUserId: null, demoSeeded: false, entries: [], umpires: [], matches: [], submissions: [], codes: {} });
 
 function load(): Db {
   try {
     const raw = window.localStorage.getItem(KEY);
-    if (raw) return { ...empty(), ...(JSON.parse(raw) as Partial<Db>) };
+    if (raw) {
+      const db = { ...empty(), ...(JSON.parse(raw) as Partial<Db>) };
+      db.matches = db.matches.map(normalizeMatch);
+      db.entries = db.entries.map((e) => ({ ...e, category: e.category ?? '' }));
+      return db;
+    }
   } catch {
     /* 壊れていたら初期化 */
   }
@@ -102,10 +108,11 @@ function seedDemo(db: Db): void {
     ['加藤翼', '吉田蓮', '西TC'], ['山本悠', '中村陸', '港クラブ'], ['松本駿', '井上航', '緑ヶ丘高'], ['木村海', '林拓真', '桜TC'],
   ];
   const ents: Entry[] = demoNames.map(([p1, p2, club], i) => ({
-    id: shortId(10), tournament_id: a.id, seed: i + 1, name: `${p1}・${p2}`, affiliation: club, players: [p1, p2], checked_in: false, checked_in_at: null, withdrawn: false,
+    id: shortId(10), tournament_id: a.id, seed: i + 1, name: `${p1}・${p2}`, affiliation: club, players: [p1, p2], checked_in: false, checked_in_at: null, withdrawn: false, category: '男',
   }));
   db.entries.push(...ents);
-  const ms = buildBracket(a.id, ents, { gameFormat: a.game_format, category: '男' });
+  const ms = buildBracket(a.id, ents, { gameFormat: a.game_format, category: '男' }).map(normalizeMatch);
+  ents.forEach((e) => (db.codes[e.id] = String(1000 + Math.floor(Math.random() * 9000))));
   const assign = autoAssignCourts(ms, a.venues);
   ms.forEach((m) => Object.assign(m, assign[m.id] ?? {}));
   db.matches.push(...ms);
@@ -269,6 +276,15 @@ export function createLocalRepository(): Repository {
       return clone(t);
     },
 
+    async updateSettings(id, settings: TournamentSettings) {
+      const db = load();
+      const t = mustOwn(db, id);
+      t.settings = clone(settings);
+      touch(t);
+      save(db);
+      return clone(t);
+    },
+
     async getPasscode(id) {
       const db = load();
       mustOwn(db, id);
@@ -298,13 +314,15 @@ export function createLocalRepository(): Repository {
         seed: i.seed ?? next++,
         name: i.name.trim(),
         affiliation: i.affiliation.trim(),
-        players: i.players.map((p) => p.trim()).filter(Boolean).slice(0, 2),
+        players: i.players.map((p) => p.trim()).filter(Boolean).slice(0, 12),
         checked_in: false,
         checked_in_at: null,
         withdrawn: false,
+        category: (i.category ?? '').trim(),
       }));
       if (added.some((e) => !e.name)) throw new Error('名前が空のエントリーがあります');
       db.entries.push(...added);
+      added.forEach((e) => (db.codes[e.id] = String(Math.floor(Math.random() * 10000)).padStart(4, '0')));
       save(db);
       return clone(added);
     },
@@ -319,8 +337,9 @@ export function createLocalRepository(): Repository {
         e.name = patch.name.trim();
       }
       if (patch.affiliation !== undefined) e.affiliation = patch.affiliation.trim();
-      if (patch.players !== undefined) e.players = patch.players.map((p) => p.trim()).filter(Boolean).slice(0, 2);
+      if (patch.players !== undefined) e.players = patch.players.map((p) => p.trim()).filter(Boolean).slice(0, 12);
       if (patch.seed !== undefined) e.seed = patch.seed;
+      if (patch.category !== undefined) e.category = patch.category.trim();
       save(db);
       return clone(e);
     },
@@ -398,6 +417,55 @@ export function createLocalRepository(): Repository {
       Object.assign(m, clone(patch));
       save(db);
       return clone(m);
+    },
+
+    async addMatches(tid, matches) {
+      const db = load();
+      mustOwn(db, tid);
+      db.matches.push(...clone(matches).map(normalizeMatch));
+      save(db);
+      return clone(matches);
+    },
+
+    async deleteMatches(ids) {
+      const db = load();
+      const set = new Set(ids);
+      db.matches = db.matches.filter((m) => !set.has(m.id) && !(m.parent_id && set.has(m.parent_id)));
+      db.submissions = db.submissions.filter((s) => !set.has(s.match_id));
+      save(db);
+    },
+
+    async listEntryCodes(tid) {
+      const db = load();
+      mustOwn(db, tid);
+      const out: Record<string, string> = {};
+      db.entries.filter((e) => e.tournament_id === tid).forEach((e) => (out[e.id] = db.codes[e.id] ?? ''));
+      return out;
+    },
+
+    async setCheckedIn(entryId, checkedIn) {
+      const db = load();
+      const e = db.entries.find((x) => x.id === entryId);
+      if (!e) return;
+      mustOwn(db, e.tournament_id);
+      e.checked_in = checkedIn;
+      e.checked_in_at = checkedIn ? new Date().toISOString() : null;
+      save(db);
+    },
+
+    async selfCheckIn(tid, name, code) {
+      const db = load();
+      const t = db.tournaments.find((x) => x.id === tid);
+      if (!t || !isPublic(t) || !t.settings.self_check_in) return null;
+      const norm = (s: string) => s.replace(/[\s\u3000]/g, '');
+      const nm = norm(name);
+      if (!nm || nm.length > 60) return null;
+      const e = db.entries.find((x) => x.tournament_id === tid && !x.withdrawn && db.codes[x.id] === code.trim() && (norm(x.name) === nm || x.players.some((p) => norm(p) === nm)));
+      if (!e) return null;
+      e.checked_in = true;
+      e.checked_in_at = e.checked_in_at ?? new Date().toISOString();
+      save(db);
+      return e.name;
     },
 
     async listSubmissions(tid) {

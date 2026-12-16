@@ -16,12 +16,15 @@ import { EntriesTab } from './EntriesTab';
 import { MatchConsole } from './MatchConsole';
 import { MatchesTab } from './MatchesTab';
 import { UmpiresTab } from './UmpiresTab';
+import { AnalyticsView } from './AnalyticsView';
+import { CheckinTab } from './CheckinTab';
+import { DrawTab } from './DrawTab';
+import { ScheduleTab } from './ScheduleTab';
+import { TieConsole } from './TieConsole';
+import { isTie } from '@/lib/team';
 import { useBoard } from './useBoard';
 
-type Tab = 'overview' | 'entries' | 'matches' | 'umpires' | 'share';
-
-// 第2・第3段階で実装するタブ(現在は無効表示)
-const LATER = ['受付', '進行表'];
+type Tab = 'overview' | 'entries' | 'draw' | 'schedule' | 'matches' | 'checkin' | 'umpires' | 'share';
 
 interface Props {
   tournament: Tournament;
@@ -40,6 +43,8 @@ function ConsoleInner({ repo, t, onChanged }: { repo: Repo; t: Tournament; onCha
   const lock = useLock();
   const [tab, setTab] = useState<Tab>('overview');
   const [openMatch, setOpenMatch] = useState<string | null>(null);
+  const [analyticsId, setAnalyticsId] = useState<string | null>(null);
+  const [single, setSingle] = useState<string | null>(null);
   const board = useBoard(repo, t.id);
   // 試合一覧は他端末(選手送信など)の更新を取り込むため定期更新。試合コンソールを開いている間は止める。
   useEffect(() => {
@@ -55,7 +60,7 @@ function ConsoleInner({ repo, t, onChanged }: { repo: Repo; t: Tournament; onCha
   return (
     <div className="min-h-screen">
       <header className="sticky top-0 z-10 border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-3xl items-center justify-between gap-2 px-4 py-2.5">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-2.5">
           <div className="flex min-w-0 items-center gap-2">
             <Link href="/admin" className="btn btn-sm shrink-0" aria-label="大会一覧へ戻る">← 一覧</Link>
             <Logo size={28} className="shrink-0" />
@@ -66,26 +71,41 @@ function ConsoleInner({ repo, t, onChanged }: { repo: Repo; t: Tournament; onCha
             <button className="btn btn-sm" onClick={() => lock?.relock()} title="操作画面をロックする">🔒 ロック</button>
           </div>
         </div>
-        <nav className="mx-auto flex max-w-3xl gap-1 overflow-x-auto px-4 pb-2" aria-label="大会メニュー">
-          {([['overview', '概要・設定'], ['entries', 'エントリー・対戦表'], ['matches', `試合・コート${pending ? `(${pending})` : ''}`], ['umpires', '審判・担当者'], ['share', '公開・共有']] as const).map(([k, l]) => (
-            <button key={k} onClick={() => { setTab(k); setOpenMatch(null); }} aria-current={tab === k ? 'page' : undefined}
+        <nav className="mx-auto flex max-w-5xl gap-1 overflow-x-auto px-4 pb-2" aria-label="大会メニュー">
+          {([['overview', '概要・設定'], ['entries', 'エントリー'], ['draw', 'ドロー'], ['schedule', '進行表'], ['matches', `試合・コート${pending ? `(${pending})` : ''}`], ['checkin', '受付'], ['umpires', '審判・担当者'], ['share', '公開・共有']] as const).map(([k, l]) => (
+            <button key={k} onClick={() => { setTab(k); setOpenMatch(null); setAnalyticsId(null); }} aria-current={tab === k ? 'page' : undefined}
               className={`min-h-[40px] shrink-0 rounded-lg px-4 text-sm font-bold ${tab === k ? 'bg-brand text-white' : 'bg-slate-100 text-slate-700'}`}>
               {l}
             </button>
           ))}
-          {LATER.map((l) => (
-            <span key={l} title="次の段階で追加されます" aria-disabled="true" className="flex min-h-[40px] shrink-0 cursor-not-allowed items-center rounded-lg bg-slate-50 px-3 text-sm font-semibold text-slate-400">{l}</span>
-          ))}
         </nav>
       </header>
 
-      <main className="mx-auto max-w-3xl space-y-4 px-4 py-6">
-        {tab === 'overview' && <Overview t={t} onChanged={onChanged} />}
-        {tab === 'entries' && <EntriesTab repo={repo} t={t} board={board} onBracketCreated={() => setTab('matches')} />}
-        {tab === 'matches' && !openMatch && <MatchesTab t={t} board={board} onOpen={setOpenMatch} />}
-        {tab === 'matches' && openMatch && <MatchConsole repo={repo} t={t} board={board} matchId={openMatch} onBack={() => { setOpenMatch(null); void board.reload(); }} />}
-        {tab === 'umpires' && <UmpiresTab repo={repo} t={t} board={board} />}
-        {tab === 'share' && (
+      <main className="mx-auto max-w-5xl space-y-4 px-4 py-6">
+        {!analyticsId && tab === 'overview' && <Overview t={t} onChanged={onChanged} />}
+        {analyticsId && (() => {
+          const am = board.matches.find((m) => m.id === analyticsId);
+          return (
+            <div className="space-y-3">
+              <button className="btn btn-sm" onClick={() => setAnalyticsId(null)}>← 戻る</button>
+              {am ? <AnalyticsView m={am} map={board.entryMap} /> : <p className="card text-sm text-slate-500">試合が見つかりません。</p>}
+            </div>
+          );
+        })()}
+        {!analyticsId && tab === 'entries' && <EntriesTab repo={repo} t={t} board={board} />}
+        {!analyticsId && tab === 'draw' && !openMatch && <DrawTab repo={repo} t={t} board={board} onChanged={onChanged} onOpenMatch={(id) => { setOpenMatch(id); setTab('matches'); }} onAnalytics={setAnalyticsId} />}
+        {!analyticsId && tab === 'schedule' && !openMatch && <ScheduleTab repo={repo} t={t} board={board} onChanged={onChanged} onOpenMatch={(id) => { setOpenMatch(id); setTab('matches'); }} onAnalytics={setAnalyticsId} />}
+        {!analyticsId && tab === 'checkin' && <CheckinTab repo={repo} t={t} board={board} onChanged={onChanged} />}
+        {!analyticsId && tab === 'matches' && !openMatch && <MatchesTab t={t} board={board} onOpen={setOpenMatch} />}
+        {!analyticsId && tab === 'matches' && openMatch && (() => {
+          const om = board.matches.find((m) => m.id === openMatch);
+          const back = () => { setOpenMatch(null); setSingle(null); void board.reload(); };
+          if (om && isTie(om, t.kind) && single !== om.id)
+            return <TieConsole repo={repo} t={t} board={board} tieId={om.id} onBack={back} onOpenMatch={setOpenMatch} onSingle={() => setSingle(om.id)} />;
+          return <MatchConsole repo={repo} t={t} board={board} matchId={openMatch} onBack={om?.parent_id ? () => setOpenMatch(om.parent_id) : back} />;
+        })()}
+        {!analyticsId && tab === 'umpires' && <UmpiresTab repo={repo} t={t} board={board} />}
+        {!analyticsId && tab === 'share' && (
           <>
             <PublishSwitch
               published={t.published}
@@ -169,7 +189,6 @@ function Overview({ t, onChanged }: { t: Tournament; onChanged(t: Tournament): v
         {msg && <p role="status" className={`notice mt-2 ${msg.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-red-200 bg-red-50 text-red-800'}`}>{msg.text}</p>}
       </section>
 
-      <p className="text-center text-xs text-slate-400">エントリー・対戦表・スコア入力などは次の段階で追加されます。</p>
     </>
   );
 }

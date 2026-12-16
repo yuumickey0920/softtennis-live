@@ -22,8 +22,21 @@ export interface TournamentSettings {
   two_step?: boolean;
   /** 選手のスマホからのセルフチェックインを受け付ける */
   self_check_in?: boolean;
-  /** 進行表パターン(第2段階以降で使用) */
+  /** 現在適用中の進行表パターンID */
   schedule_pattern?: string;
+  /** 事前登録した進行表パターン(晴天/雨天など) */
+  patterns?: SchedulePattern[];
+  /** 団体戦: 1対戦あたりの試合数(オーダー枠数) 既定3 */
+  team_rubbers?: number;
+}
+
+export interface SchedulePattern {
+  id: string;
+  name: string;
+  /** 試合ID → コート割当 */
+  assign: Record<string, { venue_id: string | null; court_no: number | null; order_no: number | null }>;
+  /** このパターンで使う会場(コート数の上書きなし。表示用メモ) */
+  note?: string;
 }
 
 export interface Tournament {
@@ -79,6 +92,8 @@ export interface EntryInput {
   /** 選手名(最大2名。サーバー選手の表示に使用) */
   players: string[];
   seed?: number | null;
+  /** 種別(男/女/混合 など。同じ種別のエントリーで1つのドローを作る) */
+  category?: string;
 }
 
 export interface Entry {
@@ -91,6 +106,7 @@ export interface Entry {
   checked_in: boolean;
   checked_in_at: string | null;
   withdrawn: boolean;
+  category: string;
 }
 
 export type MatchStatus = 'wait' | 'live' | 'review' | 'done';
@@ -154,6 +170,38 @@ export interface Match {
   end_time: string;
   started_at: string | null;
   ended_at: string | null;
+  // ── 第3段階 ──
+  /** ドロー(シート)名。例: 第1トーナメント / 決勝トーナメント / コンソレーション / リーグA */
+  draw: string;
+  /** ドローの種類 */
+  kind: DrawKind;
+  /** 勝者の進出先(省略時は同じドローの次ラウンド) */
+  next_id: string | null;
+  next_slot: Side | null;
+  /** 敗者の進出先(コンソレーション・交流戦) */
+  loser_next_id: string | null;
+  loser_next_slot: Side | null;
+  /** 不戦勝枠(片側が BYE)。空いている側が BYE */
+  bye: boolean;
+  /** 団体戦: 個別試合の親(対戦)ID と試合番号 */
+  parent_id: string | null;
+  rubber_no: number | null;
+  /** 個別試合の出場ペア(団体戦)。指定時はエントリー名より優先 */
+  pair_a: PairInfo | null;
+  pair_b: PairInfo | null;
+  /** 団体戦: 提出されたオーダー(試合番号ごとの選手名) */
+  orders: Orders | null;
+}
+
+export type DrawKind = 'main' | 'consolation' | 'league';
+export interface PairInfo {
+  pair: string;
+  players: string[];
+  affiliation?: string;
+}
+export interface Orders {
+  A: string[][];
+  B: string[][];
 }
 
 export type MatchPatch = Partial<Omit<Match, 'id' | 'tournament_id'>>;

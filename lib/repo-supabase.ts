@@ -1,7 +1,8 @@
 // Supabase 実装。Auth / PostgreSQL(RLS) / Realtime を使う。
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { normalizeMatch } from './bracket';
 import type { Repository } from './repository';
-import type { Entry, EntryInput, Match, MatchPatch, Session, Submission, SubmissionPayload, Tournament, TournamentInput, Umpire, Venue } from './types';
+import type { Entry, EntryInput, TournamentSettings, Match, MatchPatch, Session, Submission, SubmissionPayload, Tournament, TournamentInput, Umpire, Venue } from './types';
 import type { Side } from './tennisEngine';
 import { normalizeInput, sumCourts, validatePasscode } from './tournament';
 import { DEFAULT_PASSCODE } from './config';
@@ -80,14 +81,14 @@ async function buildSession(): Promise<Session | null> {
   return { user_id: user.id, email: user.email ?? '', org_id: orgId, org_name: (org.data?.name as string) ?? '', demo: false };
 }
 
-const toMatch = (r: Match): Match => ({
+const toMatch = (r: Match): Match => normalizeMatch({
   ...r,
   games: r.games ?? [],
   score_log: r.score_log ?? [],
   warnings: r.warnings ?? [],
   timeouts: r.timeouts ?? [],
 });
-const toEntry = (r: Entry): Entry => ({ ...r, players: r.players ?? [] });
+const toEntry = (r: Entry): Entry => ({ ...r, players: r.players ?? [], category: r.category ?? '' });
 
 export function createSupabaseRepository(): Repository {
   const one = async (id: string): Promise<Tournament | null> => {
@@ -232,7 +233,8 @@ export function createSupabaseRepository(): Repository {
         seed: i.seed ?? next++,
         name: i.name.trim(),
         affiliation: i.affiliation.trim(),
-        players: i.players.map((p) => p.trim()).filter(Boolean).slice(0, 2),
+        players: i.players.map((p) => p.trim()).filter(Boolean).slice(0, 12),
+        category: (i.category ?? '').trim(),
       }));
       const r = await sb().from('entries').insert(rows).select('*');
       if (r.error) fail(r.error, 'エントリーの追加に失敗しました');
@@ -246,8 +248,9 @@ export function createSupabaseRepository(): Repository {
         v.name = patch.name.trim();
       }
       if (patch.affiliation !== undefined) v.affiliation = patch.affiliation.trim();
-      if (patch.players !== undefined) v.players = patch.players.map((p) => p.trim()).filter(Boolean).slice(0, 2);
+      if (patch.players !== undefined) v.players = patch.players.map((p) => p.trim()).filter(Boolean).slice(0, 12);
       if (patch.seed !== undefined) v.seed = patch.seed;
+      if (patch.category !== undefined) v.category = patch.category.trim();
       const r = await sb().from('entries').update(v).eq('id', id).select('*').single();
       if (r.error) fail(r.error, 'エントリーの更新に失敗しました');
       return toEntry(r.data as Entry);
@@ -309,6 +312,44 @@ export function createSupabaseRepository(): Repository {
       const r = await sb().from('matches').update(patch).eq('id', id).select('*').single();
       if (r.error) fail(r.error, '試合の保存に失敗しました');
       return toMatch(r.data as Match);
+    },
+
+    async addMatches(tid, matches) {
+      const out: Match[] = [];
+      for (let i = 0; i < matches.length; i += 100) {
+        const r = await sb().from('matches').insert(matches.slice(i, i + 100).map((m) => ({ ...m, tournament_id: tid }))).select('*');
+        if (r.error) fail(r.error, '試合の追加に失敗しました');
+        out.push(...(r.data as Match[]));
+      }
+      return out.map(toMatch);
+    },
+
+    async deleteMatches(ids) {
+      for (let i = 0; i < ids.length; i += 100) {
+        const r = await sb().from('matches').delete().in('id', ids.slice(i, i + 100));
+        if (r.error) fail(r.error, '試合の削除に失敗しました');
+      }
+    },
+
+    async listEntryCodes(tid) {
+      const r = await sb().from('entry_codes').select('entry_id,code').eq('tournament_id', tid);
+      if (r.error) fail(r.error, '受付コードの取得に失敗しました');
+      return Object.fromEntries((r.data as { entry_id: string; code: string }[]).map((x) => [x.entry_id, x.code]));
+    },
+
+    async setCheckedIn(entryId, checkedIn) {
+      const r = await sb().from('entries').update({ checked_in: checkedIn, checked_in_at: checkedIn ? new Date().toISOString() : null }).eq('id', entryId);
+      if (r.error) fail(r.error, '受付の更新に失敗しました');
+    },
+
+    async selfCheckIn(tid, name, code) {
+      const r = await sb().rpc('self_check_in_code', { p_tid: tid, p_name: name, p_code: code });
+      if (r.error) fail(r.error, '受付に失敗しました');
+      return (r.data as string | null) ?? null;
+    },
+
+    async updateSettings(id, settings: TournamentSettings) {
+      return patch(id, { settings });
     },
 
     async listSubmissions(tid) {

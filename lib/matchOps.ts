@@ -15,8 +15,27 @@ export function pairOf(e: Entry | undefined | null): PairNames {
   return { pair: e.name, players: (e.players ?? []).filter(Boolean) };
 }
 
-export function namesOf(m: Pick<Match, 'entry_a' | 'entry_b'>, map: EntryMap): Names {
-  return { A: pairOf(m.entry_a ? map.get(m.entry_a) : null), B: pairOf(m.entry_b ? map.get(m.entry_b) : null) };
+export function namesOf(m: Pick<Match, 'entry_a' | 'entry_b'> & Partial<Pick<Match, 'pair_a' | 'pair_b'>>, map: EntryMap): Names {
+  return {
+    A: m.pair_a ? { pair: m.pair_a.pair, players: m.pair_a.players } : pairOf(m.entry_a ? map.get(m.entry_a) : null),
+    B: m.pair_b ? { pair: m.pair_b.pair, players: m.pair_b.players } : pairOf(m.entry_b ? map.get(m.entry_b) : null),
+  };
+}
+
+/** 表示名(未定は「未定」/ BYE 枠は「BYE」) */
+export function nameOfSide(m: Match, side: Side, map: EntryMap): string {
+  const pair = side === 'A' ? m.pair_a : m.pair_b;
+  if (pair) return pair.pair;
+  const id = side === 'A' ? m.entry_a : m.entry_b;
+  const e = id ? map.get(id) : undefined;
+  if (e) return e.name;
+  return m.bye ? 'BYE' : '未定';
+}
+export function affOfSide(m: Match, side: Side, map: EntryMap): string {
+  const pair = side === 'A' ? m.pair_a : m.pair_b;
+  if (pair?.affiliation) return pair.affiliation;
+  const id = side === 'A' ? m.entry_a : m.entry_b;
+  return (id && map.get(id)?.affiliation) || '';
 }
 
 export const cfgOf = (m: Pick<Match, 'game_format' | 'final_points'>): EngineConfig => ({
@@ -130,10 +149,31 @@ export function clearResultPatch(): MatchPatch {
 
 // ───────── ブラケット進出 ─────────
 
-export function nextOf(m: Match, all: Match[]): { match: Match; field: 'entry_a' | 'entry_b' } | null {
-  const next = all.find((x) => x.round_no === m.round_no + 1 && x.slot === Math.floor(m.slot / 2));
+export const drawKey = (m: Pick<Match, 'category' | 'kind' | 'draw'>): string => `${m.category}|${m.kind}|${m.draw}`;
+
+type Field = 'entry_a' | 'entry_b';
+const fieldOf = (s: Side | null): Field | null => (s === 'A' ? 'entry_a' : s === 'B' ? 'entry_b' : null);
+
+/** 勝者の進出先。明示リンク(next_id)があればそれ、なければ同じドローの次ラウンド */
+export function nextOf(m: Match, all: Match[]): { match: Match; field: Field } | null {
+  if (m.parent_id || m.kind === 'league') return null;
+  if (m.next_id) {
+    const n = all.find((x) => x.id === m.next_id);
+    const f = fieldOf(m.next_slot);
+    return n && f ? { match: n, field: f } : null;
+  }
+  const key = drawKey(m);
+  const next = all.find((x) => !x.parent_id && drawKey(x) === key && x.round_no === m.round_no + 1 && x.slot === Math.floor(m.slot / 2));
   if (!next) return null;
   return { match: next, field: m.slot % 2 === 0 ? 'entry_a' : 'entry_b' };
+}
+
+/** 敗者の進出先(コンソレーション・交流戦) */
+export function loserNextOf(m: Match, all: Match[]): { match: Match; field: Field } | null {
+  if (!m.loser_next_id) return null;
+  const n = all.find((x) => x.id === m.loser_next_id);
+  const f = fieldOf(m.loser_next_slot);
+  return n && f ? { match: n, field: f } : null;
 }
 
 export type Plan = { id: string; patch: MatchPatch } | null;
@@ -162,6 +202,7 @@ export const STATUS_LABEL: Record<Match['status'], string> = { wait: '試合前'
 export const roundTitle = (m: Pick<Match, 'round_no' | 'round_label'>): string => (m.round_label ? `${m.round_label}` : `第${m.round_no}回戦`);
 
 export const matchResultText = (m: Match): string => resultText(m.finish_reason, m.games_a, m.games_b);
+export const resultTextOf = matchResultText;
 
 export interface Line {
   nameA: string;
@@ -177,8 +218,8 @@ export interface Line {
 }
 
 export function lineOf(m: Match, map: EntryMap): Line {
-  const nameA = (m.entry_a && map.get(m.entry_a)?.name) || '未定';
-  const nameB = (m.entry_b && map.get(m.entry_b)?.name) || '未定';
+  const nameA = nameOfSide(m, 'A', map);
+  const nameB = nameOfSide(m, 'B', map);
   const st = m.status === 'live' || m.status === 'review' ? stateOf(m, map) : null;
   if (st && m.input_mode === 'umpire' && m.score_log.length > 0) {
     return {

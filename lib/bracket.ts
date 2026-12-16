@@ -40,6 +40,18 @@ export function newMatch(tournamentId: string, p: Partial<Match> & { round_no: n
     end_time: '',
     started_at: null,
     ended_at: null,
+    draw: '',
+    kind: 'main',
+    next_id: null,
+    next_slot: null,
+    loser_next_id: null,
+    loser_next_slot: null,
+    bye: false,
+    parent_id: null,
+    rubber_no: null,
+    pair_a: null,
+    pair_b: null,
+    orders: null,
     ...p,
   };
 }
@@ -117,6 +129,16 @@ export function autoAssignCourts(matches: Match[], venues: { id: string; courts:
     const k = i % slots.length;
     counters[k] += 1;
     out[m.id] = { ...slots[k], order_no: counters[k] };
+  });
+  return out;
+}
+
+/** 古いデータ(第2段階以前)に新しい列の既定値を補う */
+export function normalizeMatch(m: Match): Match {
+  const d = newMatch(m.tournament_id, { round_no: m.round_no, slot: m.slot });
+  const out = { ...d, ...m } as Match;
+  (['draw', 'kind', 'bye', 'next_id', 'next_slot', 'loser_next_id', 'loser_next_slot', 'parent_id', 'rubber_no', 'pair_a', 'pair_b', 'orders'] as const).forEach((k) => {
+    if (out[k] === undefined) (out as unknown as Record<string, unknown>)[k] = d[k];
   });
   return out;
 }

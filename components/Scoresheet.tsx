@@ -25,8 +25,9 @@ const td = 'border border-slate-400 px-2 py-1';
 
 /** 公式採点票(閲覧専用表示)。運営画面・公開中ゲストサイトの両方で使う。 */
 export function Scoresheet({ tournament: t, match: m, entries, printable }: Props) {
-  const eA: Entry | undefined = m.entry_a ? entries.get(m.entry_a) : undefined;
-  const eB: Entry | undefined = m.entry_b ? entries.get(m.entry_b) : undefined;
+  const fromPair = (pr: Match['pair_a']): Entry | undefined => (pr ? ({ name: pr.pair, affiliation: pr.affiliation ?? '', players: pr.players } as Entry) : undefined);
+  const eA: Entry | undefined = fromPair(m.pair_a) ?? (m.entry_a ? entries.get(m.entry_a) : undefined);
+  const eB: Entry | undefined = fromPair(m.pair_b) ?? (m.entry_b ? entries.get(m.entry_b) : undefined);
   const venue = t.venues.find((v) => v.id === m.venue_id);
   const w = gamesToWin(m.game_format);
   const finalIdx = 2 * (w - 1);
