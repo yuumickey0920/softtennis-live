@@ -32,3 +32,10 @@
 - `lib/qr.ts` 依存なしQR生成(L/M/Q/H, v1–40, ロゴ重ね)
 - `supabase/schema.sql` テーブル・RLS・関数・Realtime
 - `legacy/` 旧 Vite 版(参考。ビルド対象外)
+
+## 第2段階：試合進行・自動スコア計算・公式採点票
+
+- DB: `supabase/schema.sql` の後に `supabase/stage2.sql` を実行（matches 拡張・`match_submissions`・RPC `submit_match_result`）。
+- `lib/tennisEngine.ts`: 5/7/9ゲーム、デュース、ファイナルゲーム、サーブ/チェンジサイズ、ポイント履歴・Undo の純粋関数。
+- 入力方式: 審判（進行入力）/ 本部（結果入力）/ 選手結果送信（`/report?tournament=ID&match=ID`、管理側で承認）。
+- 管理画面タブ: エントリー・対戦表 / 試合・コート / 審判・担当者 / 公開・共有。公式採点票はゲスト側（`/live`）でも閲覧専用で表示。

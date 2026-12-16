@@ -1,6 +1,7 @@
 // データアクセス層。Supabase の環境変数があれば Supabase、なければ(またはデモ中は)ブラウザ内モックを使う。
 import { supabaseConfigured } from './config';
-import type { Session, Tournament, TournamentInput } from './types';
+import type { Entry, EntryInput, Match, MatchPatch, Session, Submission, SubmissionPayload, Tournament, TournamentInput, Umpire } from './types';
+import type { Side } from './tennisEngine';
 import { createLocalRepository } from './repo-local';
 import { createSupabaseRepository } from './repo-supabase';
 
@@ -32,12 +33,35 @@ export interface Repository {
   getPasscode(id: string): Promise<string>;
   setPasscode(id: string, code: string): Promise<void>;
 
+  // 運営: エントリー・審判(担当者)リスト・試合・選手送信
+  listEntries(tid: string): Promise<Entry[]>;
+  /** 通し番号(No)を自動採番して追加 */
+  addEntries(tid: string, inputs: EntryInput[]): Promise<Entry[]>;
+  updateEntry(id: string, patch: Partial<EntryInput>): Promise<Entry>;
+  deleteEntry(id: string): Promise<void>;
+  listUmpires(tid: string): Promise<Umpire[]>;
+  addUmpire(tid: string, i: { name: string; affiliation: string }): Promise<Umpire>;
+  updateUmpire(id: string, i: { name: string; affiliation: string }): Promise<Umpire>;
+  deleteUmpire(id: string): Promise<void>;
+  listMatches(tid: string): Promise<Match[]>;
+  /** 大会の試合を丸ごと入れ替える(対戦表の作成・作り直し) */
+  replaceMatches(tid: string, matches: Match[]): Promise<Match[]>;
+  updateMatch(id: string, patch: MatchPatch): Promise<Match>;
+  listSubmissions(tid: string): Promise<Submission[]>;
+  setSubmissionStatus(id: string, status: 'approved' | 'rejected'): Promise<void>;
+
   // ゲスト(公開中の大会だけ)
   listPublicTournaments(): Promise<Tournament[]>;
   /** 非公開・アーカイブ・存在しない場合は null */
   getPublicTournament(id: string): Promise<Tournament | null>;
   /** 公開状態や内容の変化を購読する。戻り値は購読解除。 */
   subscribeTournament(id: string, cb: (t: Tournament | null) => void): () => void;
+  /** 公開中の大会のエントリーと試合(速報用)。非公開なら null */
+  getPublicBoard(tid: string): Promise<{ entries: Entry[]; matches: Match[] } | null>;
+  /** 試合・エントリーの更新を購読(更新があれば cb。取得は getPublicBoard で行う) */
+  subscribeBoard(tid: string, cb: () => void): () => void;
+  /** 選手・ペア側からの結果送信(運営の承認待ちになる)。送れなければ false */
+  submitResult(matchId: string, side: Side | null, payload: SubmissionPayload): Promise<boolean>;
 }
 
 const DEMO_KEY = 'sugulive:demo';

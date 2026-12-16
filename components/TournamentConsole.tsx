@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Tournament } from '@/lib/types';
 import { fmtDate, formatLabel, kindLabel } from '@/lib/format';
 import { Logo } from './Logo';
@@ -12,22 +12,45 @@ import { useLock } from './LockGate';
 import { BackendBadge } from './BackendBadge';
 import { useAuth } from '@/app/providers';
 import { validatePasscode } from '@/lib/tournament';
+import { EntriesTab } from './EntriesTab';
+import { MatchConsole } from './MatchConsole';
+import { MatchesTab } from './MatchesTab';
+import { UmpiresTab } from './UmpiresTab';
+import { useBoard } from './useBoard';
 
-type Tab = 'overview' | 'share';
+type Tab = 'overview' | 'entries' | 'matches' | 'umpires' | 'share';
 
 // 第2・第3段階で実装するタブ(現在は無効表示)
-const LATER = ['エントリー', '対戦表', 'コート割', 'スコア入力', '受付', 'スコアシート', '審判・スタッフ', '進行表'];
+const LATER = ['受付', '進行表'];
 
 interface Props {
   tournament: Tournament;
   onChanged(t: Tournament): void;
 }
 
-export function TournamentConsole({ tournament: t, onChanged }: Props) {
+export function TournamentConsole({ tournament, onChanged }: Props) {
   const { repo } = useAuth();
+  if (!repo) return null;
+  return <ConsoleInner repo={repo} t={tournament} onChanged={onChanged} />;
+}
+
+type Repo = NonNullable<ReturnType<typeof useAuth>['repo']>;
+
+function ConsoleInner({ repo, t, onChanged }: { repo: Repo; t: Tournament; onChanged(t: Tournament): void }) {
   const lock = useLock();
   const [tab, setTab] = useState<Tab>('overview');
-  if (!repo) return null;
+  const [openMatch, setOpenMatch] = useState<string | null>(null);
+  const board = useBoard(repo, t.id);
+  // 試合一覧は他端末(選手送信など)の更新を取り込むため定期更新。試合コンソールを開いている間は止める。
+  useEffect(() => {
+    if (openMatch) return;
+    const id = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void board.reload();
+    }, 10000);
+    return () => window.clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openMatch, board.reload]);
+  const pending = board.submissions.filter((s) => s.status === 'pending').length;
 
   return (
     <div className="min-h-screen">
@@ -44,8 +67,8 @@ export function TournamentConsole({ tournament: t, onChanged }: Props) {
           </div>
         </div>
         <nav className="mx-auto flex max-w-3xl gap-1 overflow-x-auto px-4 pb-2" aria-label="大会メニュー">
-          {([['overview', '概要・設定'], ['share', '公開・共有']] as const).map(([k, l]) => (
-            <button key={k} onClick={() => setTab(k)} aria-current={tab === k ? 'page' : undefined}
+          {([['overview', '概要・設定'], ['entries', 'エントリー・対戦表'], ['matches', `試合・コート${pending ? `(${pending})` : ''}`], ['umpires', '審判・担当者'], ['share', '公開・共有']] as const).map(([k, l]) => (
+            <button key={k} onClick={() => { setTab(k); setOpenMatch(null); }} aria-current={tab === k ? 'page' : undefined}
               className={`min-h-[40px] shrink-0 rounded-lg px-4 text-sm font-bold ${tab === k ? 'bg-brand text-white' : 'bg-slate-100 text-slate-700'}`}>
               {l}
             </button>
@@ -58,6 +81,10 @@ export function TournamentConsole({ tournament: t, onChanged }: Props) {
 
       <main className="mx-auto max-w-3xl space-y-4 px-4 py-6">
         {tab === 'overview' && <Overview t={t} onChanged={onChanged} />}
+        {tab === 'entries' && <EntriesTab repo={repo} t={t} board={board} onBracketCreated={() => setTab('matches')} />}
+        {tab === 'matches' && !openMatch && <MatchesTab t={t} board={board} onOpen={setOpenMatch} />}
+        {tab === 'matches' && openMatch && <MatchConsole repo={repo} t={t} board={board} matchId={openMatch} onBack={() => { setOpenMatch(null); void board.reload(); }} />}
+        {tab === 'umpires' && <UmpiresTab repo={repo} t={t} board={board} />}
         {tab === 'share' && (
           <>
             <PublishSwitch

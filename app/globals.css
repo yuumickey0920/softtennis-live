@@ -28,3 +28,10 @@
   .no-print { display: none !important; }
   @page { margin: 12mm; }
 }
+
+/* 採点票の印刷: 採点票だけを表示 */
+@media print {
+  body.sheet-print * { visibility: hidden; }
+  body.sheet-print .sheet-print-target, body.sheet-print .sheet-print-target * { visibility: visible; }
+  body.sheet-print .sheet-print-target { position: absolute; left: 0; top: 0; width: 100%; border: none; }
+}

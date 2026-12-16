@@ -1,7 +1,8 @@
 // Supabase 実装。Auth / PostgreSQL(RLS) / Realtime を使う。
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { Repository } from './repository';
-import type { Session, Tournament, TournamentInput, Venue } from './types';
+import type { Entry, EntryInput, Match, MatchPatch, Session, Submission, SubmissionPayload, Tournament, TournamentInput, Umpire, Venue } from './types';
+import type { Side } from './tennisEngine';
 import { normalizeInput, sumCourts, validatePasscode } from './tournament';
 import { DEFAULT_PASSCODE } from './config';
 
@@ -78,6 +79,15 @@ async function buildSession(): Promise<Session | null> {
   const org = await sb().from('organizations').select('name').eq('id', orgId).maybeSingle();
   return { user_id: user.id, email: user.email ?? '', org_id: orgId, org_name: (org.data?.name as string) ?? '', demo: false };
 }
+
+const toMatch = (r: Match): Match => ({
+  ...r,
+  games: r.games ?? [],
+  score_log: r.score_log ?? [],
+  warnings: r.warnings ?? [],
+  timeouts: r.timeouts ?? [],
+});
+const toEntry = (r: Entry): Entry => ({ ...r, players: r.players ?? [] });
 
 export function createSupabaseRepository(): Repository {
   const one = async (id: string): Promise<Tournament | null> => {
@@ -204,6 +214,158 @@ export function createSupabaseRepository(): Repository {
       const c = validatePasscode(code);
       const r = await sb().from('tournament_secrets').upsert({ tournament_id: id, admin_passcode: c });
       if (r.error) fail(r.error, 'パスコードの保存に失敗しました');
+    },
+
+    async listEntries(tid) {
+      const r = await sb().from('entries').select('*').eq('tournament_id', tid).order('seed', { ascending: true, nullsFirst: false }).order('created_at', { ascending: true });
+      if (r.error) fail(r.error, 'エントリーの取得に失敗しました');
+      return (r.data as Entry[]).map(toEntry);
+    },
+
+    async addEntries(tid, inputs) {
+      if (inputs.some((i) => !i.name.trim())) throw new Error('名前が空のエントリーがあります');
+      const last = await sb().from('entries').select('seed').eq('tournament_id', tid).order('seed', { ascending: false, nullsFirst: false }).limit(1);
+      if (last.error) fail(last.error, 'エントリーの追加に失敗しました');
+      let next = ((last.data?.[0]?.seed as number | null) ?? 0) + 1;
+      const rows = inputs.map((i) => ({
+        tournament_id: tid,
+        seed: i.seed ?? next++,
+        name: i.name.trim(),
+        affiliation: i.affiliation.trim(),
+        players: i.players.map((p) => p.trim()).filter(Boolean).slice(0, 2),
+      }));
+      const r = await sb().from('entries').insert(rows).select('*');
+      if (r.error) fail(r.error, 'エントリーの追加に失敗しました');
+      return (r.data as Entry[]).map(toEntry).sort((a, b) => (a.seed ?? 1e9) - (b.seed ?? 1e9));
+    },
+
+    async updateEntry(id, patch) {
+      const v: Record<string, unknown> = {};
+      if (patch.name !== undefined) {
+        if (!patch.name.trim()) throw new Error('名前を入力してください');
+        v.name = patch.name.trim();
+      }
+      if (patch.affiliation !== undefined) v.affiliation = patch.affiliation.trim();
+      if (patch.players !== undefined) v.players = patch.players.map((p) => p.trim()).filter(Boolean).slice(0, 2);
+      if (patch.seed !== undefined) v.seed = patch.seed;
+      const r = await sb().from('entries').update(v).eq('id', id).select('*').single();
+      if (r.error) fail(r.error, 'エントリーの更新に失敗しました');
+      return toEntry(r.data as Entry);
+    },
+
+    async deleteEntry(id) {
+      const used = await sb().from('matches').select('id').or(`entry_a.eq.${id},entry_b.eq.${id}`).limit(1);
+      if (used.error) fail(used.error, '削除に失敗しました');
+      if ((used.data?.length ?? 0) > 0) throw new Error('対戦表に組み込まれているため削除できません。先に対戦表を作り直してください');
+      const r = await sb().from('entries').delete().eq('id', id);
+      if (r.error) fail(r.error, '削除に失敗しました');
+    },
+
+    async listUmpires(tid) {
+      const r = await sb().from('umpires').select('*').eq('tournament_id', tid).order('created_at', { ascending: true });
+      if (r.error) fail(r.error, '担当者リストの取得に失敗しました');
+      return r.data as Umpire[];
+    },
+
+    async addUmpire(tid, i) {
+      const name = i.name.trim();
+      if (!name) throw new Error('名前を入力してください');
+      const r = await sb().from('umpires').insert({ tournament_id: tid, name, affiliation: i.affiliation.trim() }).select('*').single();
+      if (r.error) fail(r.error, '追加に失敗しました');
+      return r.data as Umpire;
+    },
+
+    async updateUmpire(id, i) {
+      if (!i.name.trim()) throw new Error('名前を入力してください');
+      const r = await sb().from('umpires').update({ name: i.name.trim(), affiliation: i.affiliation.trim() }).eq('id', id).select('*').single();
+      if (r.error) fail(r.error, '更新に失敗しました');
+      return r.data as Umpire;
+    },
+
+    async deleteUmpire(id) {
+      const r = await sb().from('umpires').delete().eq('id', id);
+      if (r.error) fail(r.error, '削除に失敗しました');
+    },
+
+    async listMatches(tid) {
+      const r = await sb().from('matches').select('*').eq('tournament_id', tid).order('round_no', { ascending: true }).order('slot', { ascending: true });
+      if (r.error) fail(r.error, '試合の取得に失敗しました');
+      return (r.data as Match[]).map(toMatch);
+    },
+
+    async replaceMatches(tid, matches) {
+      const del = await sb().from('matches').delete().eq('tournament_id', tid);
+      if (del.error) fail(del.error, '対戦表の作成に失敗しました');
+      const out: Match[] = [];
+      for (let i = 0; i < matches.length; i += 100) {
+        const r = await sb().from('matches').insert(matches.slice(i, i + 100)).select('*');
+        if (r.error) fail(r.error, '対戦表の作成に失敗しました');
+        out.push(...(r.data as Match[]));
+      }
+      return out.map(toMatch).sort((a, b) => a.round_no - b.round_no || a.slot - b.slot);
+    },
+
+    async updateMatch(id, patch: MatchPatch) {
+      const r = await sb().from('matches').update(patch).eq('id', id).select('*').single();
+      if (r.error) fail(r.error, '試合の保存に失敗しました');
+      return toMatch(r.data as Match);
+    },
+
+    async listSubmissions(tid) {
+      const r = await sb().from('match_submissions').select('*').eq('tournament_id', tid).order('created_at', { ascending: false });
+      if (r.error) fail(r.error, '選手送信の取得に失敗しました');
+      return r.data as Submission[];
+    },
+
+    async setSubmissionStatus(id, status) {
+      const r = await sb().from('match_submissions').update({ status }).eq('id', id);
+      if (r.error) fail(r.error, '更新に失敗しました');
+    },
+
+    async getPublicBoard(tid) {
+      const t = await publicOne(tid);
+      if (!t) return null;
+      const [e, m] = await Promise.all([
+        sb().from('entries').select('*').eq('tournament_id', tid).order('seed', { ascending: true, nullsFirst: false }),
+        sb().from('matches').select('*').eq('tournament_id', tid).order('round_no', { ascending: true }).order('slot', { ascending: true }),
+      ]);
+      if (e.error) fail(e.error, '読み込みに失敗しました');
+      if (m.error) fail(m.error, '読み込みに失敗しました');
+      return { entries: (e.data as Entry[]).map(toEntry), matches: (m.data as Match[]).map(toMatch) };
+    },
+
+    subscribeBoard(tid, cb) {
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const fire = () => {
+        if (timer) return;
+        timer = setTimeout(() => {
+          timer = null;
+          cb();
+        }, 150);
+      };
+      const ch = sb()
+        .channel(`board:${tid}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'matches', filter: `tournament_id=eq.${tid}` }, fire)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'entries', filter: `tournament_id=eq.${tid}` }, fire)
+        .subscribe();
+      // Realtime が届かない環境向けに定期取得でも補う
+      const poll = setInterval(() => {
+        if (document.visibilityState === 'visible') cb();
+      }, 8000);
+      return () => {
+        if (timer) clearTimeout(timer);
+        clearInterval(poll);
+        void sb().removeChannel(ch);
+      };
+    },
+
+    async submitResult(matchId: string, side: Side | null, payload: SubmissionPayload) {
+      const r = await sb().rpc('submit_match_result', { p_match_id: matchId, p_side: side, p_payload: payload });
+      if (r.error) {
+        if (/too many pending/i.test(r.error.message)) throw new Error('送信が多すぎます。運営の承認をお待ちください');
+        fail(r.error, '送信に失敗しました');
+      }
+      return r.data === true;
     },
 
     async listPublicTournaments() {

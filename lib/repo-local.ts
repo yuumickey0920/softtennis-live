@@ -1,10 +1,12 @@
 // ブラウザ内モック(localStorage)。Supabase 未設定時・デモ時に同じ画面フローを動かすための実装。
 // 別端末とは共有されない。
 import type { Repository } from './repository';
-import type { Session, Tournament, TournamentInput } from './types';
+import type { Entry, EntryInput, Match, MatchPatch, Session, Submission, SubmissionPayload, Tournament, TournamentInput, Umpire } from './types';
+import type { Side } from './tennisEngine';
 import { buildTournament, newVenue, normalizeInput, sumCourts, validatePasscode } from './tournament';
 import { shortId } from './ids';
 import { DEFAULT_PASSCODE } from './config';
+import { autoAssignCourts, buildBracket } from './bracket';
 
 const KEY = 'sugulive:local:v1';
 const EVENT = 'sugulive:local-changed';
@@ -24,9 +26,13 @@ interface Db {
   passcodes: Record<string, string>;
   sessionUserId: string | null;
   demoSeeded: boolean;
+  entries: Entry[];
+  umpires: Umpire[];
+  matches: Match[];
+  submissions: Submission[];
 }
 
-const empty = (): Db => ({ users: [], orgs: [], tournaments: [], passcodes: {}, sessionUserId: null, demoSeeded: false });
+const empty = (): Db => ({ users: [], orgs: [], tournaments: [], passcodes: {}, sessionUserId: null, demoSeeded: false, entries: [], umpires: [], matches: [], submissions: [] });
 
 function load(): Db {
   try {
@@ -90,6 +96,20 @@ function seedDemo(db: Db): void {
     venues: [newVenue('メイン会場', 6)],
   });
   db.tournaments.push(a, b);
+  // デモ用のエントリー8組と対戦表(コート割付済み)
+  const demoNames: [string, string, string][] = [
+    ['山田太郎', '鈴木次郎', '中央TC'], ['佐藤健', '高橋翔', '北高校'], ['田中大輔', '伊藤誠', '南クラブ'], ['渡辺亮', '小林優', '東大学'],
+    ['加藤翼', '吉田蓮', '西TC'], ['山本悠', '中村陸', '港クラブ'], ['松本駿', '井上航', '緑ヶ丘高'], ['木村海', '林拓真', '桜TC'],
+  ];
+  const ents: Entry[] = demoNames.map(([p1, p2, club], i) => ({
+    id: shortId(10), tournament_id: a.id, seed: i + 1, name: `${p1}・${p2}`, affiliation: club, players: [p1, p2], checked_in: false, checked_in_at: null, withdrawn: false,
+  }));
+  db.entries.push(...ents);
+  const ms = buildBracket(a.id, ents, { gameFormat: a.game_format, category: '男' });
+  const assign = autoAssignCourts(ms, a.venues);
+  ms.forEach((m) => Object.assign(m, assign[m.id] ?? {}));
+  db.matches.push(...ms);
+  ['田中 主審', '森 副審', '清水 審判'].forEach((n) => db.umpires.push({ id: shortId(10), tournament_id: a.id, name: n, affiliation: '', role: 'umpire' }));
   db.passcodes[a.id] = DEFAULT_PASSCODE;
   db.passcodes[b.id] = DEFAULT_PASSCODE;
   db.demoSeeded = true;
@@ -231,6 +251,10 @@ export function createLocalRepository(): Repository {
       const db = load();
       mustOwn(db, id);
       db.tournaments = db.tournaments.filter((t) => t.id !== id);
+      db.entries = db.entries.filter((x) => x.tournament_id !== id);
+      db.umpires = db.umpires.filter((x) => x.tournament_id !== id);
+      db.matches = db.matches.filter((x) => x.tournament_id !== id);
+      db.submissions = db.submissions.filter((x) => x.tournament_id !== id);
       delete db.passcodes[id];
       save(db);
     },
@@ -256,6 +280,173 @@ export function createLocalRepository(): Repository {
       mustOwn(db, id);
       db.passcodes[id] = validatePasscode(code);
       save(db);
+    },
+
+    async listEntries(tid) {
+      const db = load();
+      mustOwn(db, tid);
+      return clone(db.entries.filter((e) => e.tournament_id === tid).sort((a, b) => (a.seed ?? 1e9) - (b.seed ?? 1e9)));
+    },
+
+    async addEntries(tid, inputs) {
+      const db = load();
+      mustOwn(db, tid);
+      let next = Math.max(0, ...db.entries.filter((e) => e.tournament_id === tid).map((e) => e.seed ?? 0)) + 1;
+      const added: Entry[] = inputs.map((i) => ({
+        id: shortId(10),
+        tournament_id: tid,
+        seed: i.seed ?? next++,
+        name: i.name.trim(),
+        affiliation: i.affiliation.trim(),
+        players: i.players.map((p) => p.trim()).filter(Boolean).slice(0, 2),
+        checked_in: false,
+        checked_in_at: null,
+        withdrawn: false,
+      }));
+      if (added.some((e) => !e.name)) throw new Error('名前が空のエントリーがあります');
+      db.entries.push(...added);
+      save(db);
+      return clone(added);
+    },
+
+    async updateEntry(id, patch) {
+      const db = load();
+      const e = db.entries.find((x) => x.id === id);
+      if (!e) throw new Error('エントリーが見つかりません');
+      mustOwn(db, e.tournament_id);
+      if (patch.name !== undefined) {
+        if (!patch.name.trim()) throw new Error('名前を入力してください');
+        e.name = patch.name.trim();
+      }
+      if (patch.affiliation !== undefined) e.affiliation = patch.affiliation.trim();
+      if (patch.players !== undefined) e.players = patch.players.map((p) => p.trim()).filter(Boolean).slice(0, 2);
+      if (patch.seed !== undefined) e.seed = patch.seed;
+      save(db);
+      return clone(e);
+    },
+
+    async deleteEntry(id) {
+      const db = load();
+      const e = db.entries.find((x) => x.id === id);
+      if (!e) return;
+      mustOwn(db, e.tournament_id);
+      if (db.matches.some((m) => m.entry_a === id || m.entry_b === id)) throw new Error('対戦表に組み込まれているため削除できません。先に対戦表を作り直してください');
+      db.entries = db.entries.filter((x) => x.id !== id);
+      save(db);
+    },
+
+    async listUmpires(tid) {
+      const db = load();
+      mustOwn(db, tid);
+      return clone(db.umpires.filter((u) => u.tournament_id === tid));
+    },
+
+    async addUmpire(tid, i) {
+      const db = load();
+      mustOwn(db, tid);
+      const name = i.name.trim();
+      if (!name) throw new Error('名前を入力してください');
+      if (db.umpires.some((u) => u.tournament_id === tid && u.name === name)) throw new Error('同じ名前がすでに登録されています');
+      const u: Umpire = { id: shortId(10), tournament_id: tid, name, affiliation: i.affiliation.trim(), role: 'umpire' };
+      db.umpires.push(u);
+      save(db);
+      return clone(u);
+    },
+
+    async updateUmpire(id, i) {
+      const db = load();
+      const u = db.umpires.find((x) => x.id === id);
+      if (!u) throw new Error('見つかりません');
+      mustOwn(db, u.tournament_id);
+      if (!i.name.trim()) throw new Error('名前を入力してください');
+      u.name = i.name.trim();
+      u.affiliation = i.affiliation.trim();
+      save(db);
+      return clone(u);
+    },
+
+    async deleteUmpire(id) {
+      const db = load();
+      const u = db.umpires.find((x) => x.id === id);
+      if (!u) return;
+      mustOwn(db, u.tournament_id);
+      db.umpires = db.umpires.filter((x) => x.id !== id);
+      save(db);
+    },
+
+    async listMatches(tid) {
+      const db = load();
+      mustOwn(db, tid);
+      return clone(db.matches.filter((m) => m.tournament_id === tid).sort((a, b) => a.round_no - b.round_no || a.slot - b.slot));
+    },
+
+    async replaceMatches(tid, matches) {
+      const db = load();
+      mustOwn(db, tid);
+      const old = new Set(db.matches.filter((m) => m.tournament_id === tid).map((m) => m.id));
+      db.matches = db.matches.filter((m) => m.tournament_id !== tid).concat(clone(matches));
+      db.submissions = db.submissions.filter((s) => !old.has(s.match_id));
+      save(db);
+      return clone(matches);
+    },
+
+    async updateMatch(id, patch: MatchPatch) {
+      const db = load();
+      const m = db.matches.find((x) => x.id === id);
+      if (!m) throw new Error('試合が見つかりません');
+      mustOwn(db, m.tournament_id);
+      Object.assign(m, clone(patch));
+      save(db);
+      return clone(m);
+    },
+
+    async listSubmissions(tid) {
+      const db = load();
+      mustOwn(db, tid);
+      return clone(db.submissions.filter((s) => s.tournament_id === tid).sort((a, b) => (a.created_at < b.created_at ? 1 : -1)));
+    },
+
+    async setSubmissionStatus(id, status) {
+      const db = load();
+      const s = db.submissions.find((x) => x.id === id);
+      if (!s) return;
+      mustOwn(db, s.tournament_id);
+      s.status = status;
+      save(db);
+    },
+
+    async getPublicBoard(tid) {
+      const db = load();
+      const t = db.tournaments.find((x) => x.id === tid);
+      if (!t || !isPublic(t)) return null;
+      return clone({
+        entries: db.entries.filter((e) => e.tournament_id === tid).sort((a, b) => (a.seed ?? 1e9) - (b.seed ?? 1e9)),
+        matches: db.matches.filter((m) => m.tournament_id === tid).sort((a, b) => a.round_no - b.round_no || a.slot - b.slot),
+      });
+    },
+
+    subscribeBoard(_tid, cb) {
+      const onStorage = (e: StorageEvent) => {
+        if (e.key === KEY || e.key === null) cb();
+      };
+      window.addEventListener(EVENT, cb);
+      window.addEventListener('storage', onStorage);
+      return () => {
+        window.removeEventListener(EVENT, cb);
+        window.removeEventListener('storage', onStorage);
+      };
+    },
+
+    async submitResult(matchId: string, side: Side | null, payload: SubmissionPayload) {
+      const db = load();
+      const m = db.matches.find((x) => x.id === matchId);
+      if (!m) return false;
+      const t = db.tournaments.find((x) => x.id === m.tournament_id);
+      if (!t || !isPublic(t) || m.status === 'done') return false;
+      if (db.submissions.filter((s) => s.match_id === matchId && s.status === 'pending').length >= 5) throw new Error('送信が多すぎます。運営の承認をお待ちください');
+      db.submissions.push({ id: shortId(10), tournament_id: m.tournament_id, match_id: matchId, side, payload: clone(payload), status: 'pending', created_at: new Date().toISOString() });
+      save(db);
+      return true;
     },
 
     async listPublicTournaments() {

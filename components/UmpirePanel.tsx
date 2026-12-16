@@ -1,0 +1,180 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import type { Match } from '@/lib/types';
+import { addPoint, rebuild, undo, type Side } from '@/lib/tennisEngine';
+import { namesOf, scorePatch, stateOf } from '@/lib/matchOps';
+import { ScoreBoard } from './ScoreBoard';
+import type { Board } from './useBoard';
+
+interface Props {
+  match: Match;
+  board: Board;
+  onFinalize(): Promise<void>;
+  onReopen(): Promise<void>;
+}
+
+/** 審判(進行入力): A/Bのポイント加算とUndoだけで、スコア・ゲーム・ファイナル・サーブ権を自動計算する */
+export function UmpirePanel({ match, board, onFinalize, onReopen }: Props) {
+  const st = useMemo(() => stateOf(match, board.entryMap), [match, board.entryMap]);
+  const names = namesOf(match, board.entryMap);
+  const [firstServer, setFirst] = useState<Side | null>(match.first_server);
+  const [sidePair, setSide] = useState<Side | null>(match.side_pair);
+  const [editToss, setEditToss] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const nameA = names.A.pair || 'ペアA';
+  const nameB = names.B.pair || 'ペアB';
+
+  if (!match.entry_a || !match.entry_b)
+    return <p className="notice border-amber-200 bg-amber-50 text-amber-900">対戦相手が決まっていないため、スコアを入力できません(前の試合の結果が反映されると入力できます)。</p>;
+
+  if (match.status === 'done' && match.input_mode !== 'umpire')
+    return (
+      <div className="space-y-2">
+        <p className="notice border-slate-200 bg-slate-50 text-slate-800">この試合は「{match.input_mode === 'hq' ? '本部(結果入力)' : '選手送信'}」で確定済みです。</p>
+        <button className="btn" disabled={busy} onClick={() => { setBusy(true); void onReopen().finally(() => setBusy(false)); }}>確定を取り消して修正する</button>
+      </div>
+    );
+
+  const saveToss = () => {
+    if (!firstServer || !sidePair) return;
+    const toss = { firstServer, sidePair };
+    let patch: Parameters<Board['patchMatch']>[1] = { first_server: firstServer, side_pair: sidePair };
+    if (st && st.pointNo > 0) {
+      const ns = rebuild(st, { toss });
+      patch = { ...patch, ...scorePatch(match, ns, new Date()) };
+    }
+    void board.patchMatch(match.id, patch);
+    setEditToss(false);
+  };
+
+  const radio = (active: boolean) => `flex min-h-[48px] flex-1 cursor-pointer items-center justify-center rounded-lg border px-2 text-center text-sm font-bold ${active ? 'border-brand bg-brand-light text-brand-dark' : 'border-slate-300 bg-white text-slate-600'}`;
+
+  if (!st || editToss) {
+    return (
+      <div className="space-y-4">
+        <h3 className="text-base font-bold">試合前の設定(トス結果)</h3>
+        <p className="text-sm text-slate-600">この2点を設定すると、全ゲーム・ファイナルのサーブ権(S/R)とサイドが自動で計算されます。</p>
+        <fieldset>
+          <legend className="label">最初にサーブ(S)を打つ側</legend>
+          <div className="flex gap-2" role="radiogroup" aria-label="最初にサーブを打つ側">
+            {(['A', 'B'] as const).map((s) => (
+              <label key={s} className={radio(firstServer === s)}>
+                <input type="radio" className="sr-only" name="first" checked={firstServer === s} onChange={() => setFirst(s)} />
+                {s}: {s === 'A' ? nameA : nameB}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend className="label">サイドを選択したペア</legend>
+          <div className="flex gap-2" role="radiogroup" aria-label="サイドを選択したペア">
+            {(['A', 'B'] as const).map((s) => (
+              <label key={s} className={radio(sidePair === s)}>
+                <input type="radio" className="sr-only" name="side" checked={sidePair === s} onChange={() => setSide(s)} />
+                {s}: {s === 'A' ? nameA : nameB}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <div className="flex gap-2">
+          <button className="btn btn-primary" disabled={!firstServer || !sidePair} onClick={() => {
+            if (st && st.pointNo > 0 && !window.confirm('サーブ側を変更すると、入力済みポイントのサーバー表示・履歴が再計算されます。よろしいですか?')) return;
+            saveToss();
+          }}>設定を保存</button>
+          {editToss && <button className="btn" onClick={() => { setEditToss(false); setFirst(match.first_server); setSide(match.side_pair); }}>キャンセル</button>}
+        </div>
+      </div>
+    );
+  }
+
+  const locked = busy || match.status === 'done' || st.finished;
+  const add = (side: Side) => {
+    if (locked && !(match.status === 'live' || match.status === 'wait')) return;
+    if (st.finished || match.status === 'done') return;
+    const now = new Date();
+    void board.patchMatch(match.id, scorePatch(match, addPoint(st, side, now.toISOString()), now));
+  };
+  const doUndo = () => {
+    if (st.pointNo === 0 || match.status === 'done') return;
+    void board.patchMatch(match.id, scorePatch(match, undo(st), new Date()));
+  };
+  const winnerName = st.winner === 'A' ? nameA : st.winner === 'B' ? nameB : '';
+  const hist = [...st.history].reverse();
+  const rows = showAll ? hist : hist.slice(0, 12);
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+        <span>最初のサーブ: <b>{match.first_server}({match.first_server === 'A' ? nameA : nameB})</b></span>
+        <span>サイド選択: <b>{match.side_pair}({match.side_pair === 'A' ? nameA : nameB})</b></span>
+        {match.status !== 'done' && <button className="btn btn-sm" onClick={() => setEditToss(true)}>トスを変更</button>}
+      </div>
+
+      <ScoreBoard st={st} />
+
+      {match.status !== 'done' && (
+        <div className="grid grid-cols-2 gap-3">
+          <button className="btn !min-h-[88px] border-brand bg-brand text-lg font-extrabold text-white hover:bg-brand-dark" disabled={st.finished} onClick={() => add('A')} aria-label={`Aに1ポイント(${nameA})`}>
+            A +1<span className="block truncate text-xs font-semibold opacity-90">{nameA}</span>
+          </button>
+          <button className="btn !min-h-[88px] border-accent bg-accent text-lg font-extrabold text-white hover:opacity-90" disabled={st.finished} onClick={() => add('B')} aria-label={`Bに1ポイント(${nameB})`}>
+            B +1<span className="block truncate text-xs font-semibold opacity-90">{nameB}</span>
+          </button>
+        </div>
+      )}
+      {match.status !== 'done' && (
+        <button className="btn w-full" disabled={st.pointNo === 0} onClick={doUndo}>↶ 1ポイント戻す(Undo)</button>
+      )}
+
+      {match.status === 'review' && st.finished && (
+        <div className="rounded-xl border-2 border-emerald-400 bg-emerald-50 p-3">
+          <p className="text-base font-extrabold text-emerald-800">試合終了 — 勝者: {winnerName}({st.gamesA}-{st.gamesB})</p>
+          <p className="mt-1 text-xs text-emerald-900">内容を確認して「結果を確定」を押すと、次の試合の枠へ勝者が反映されます。間違いがあれば上の「1ポイント戻す」で修正できます。</p>
+          <label className="mt-2 flex min-h-[40px] cursor-pointer items-center gap-2 text-sm">
+            <input type="checkbox" className="h-4 w-4" checked={match.sign_confirmed} onChange={(e) => void board.patchMatch(match.id, { sign_confirmed: e.target.checked })} />
+            勝者のサイン確認済み(採点票)
+          </label>
+          <button className="btn btn-primary mt-2 w-full" disabled={busy} onClick={() => { setBusy(true); void onFinalize().finally(() => setBusy(false)); }}>結果を確定(次の枠へ反映)</button>
+        </div>
+      )}
+      {match.status === 'done' && (
+        <div className="space-y-2">
+          <p className="notice border-emerald-200 bg-emerald-50 font-bold text-emerald-800">確定済み — 勝者: {winnerName}({st.gamesA}-{st.gamesB})</p>
+          <button className="btn" disabled={busy} onClick={() => { setBusy(true); void onReopen().finally(() => setBusy(false)); }}>確定を取り消して修正する</button>
+        </div>
+      )}
+
+      <section>
+        <h3 className="mb-1 text-sm font-bold">ポイント履歴({st.history.length}点)</h3>
+        {hist.length === 0 ? (
+          <p className="text-sm text-slate-500">まだポイントが入力されていません。</p>
+        ) : (
+          <div className="overflow-x-auto rounded-lg border border-slate-200">
+            <table className="w-full min-w-[560px] border-collapse text-xs">
+              <thead className="bg-slate-100 text-left">
+                <tr>{['通算', 'ゲーム', '得点', 'サーバー→レシーバー', 'ゲームスコア', 'ゲーム数', '累計'].map((h) => <th key={h} className="px-2 py-1.5">{h}</th>)}</tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.n} className={`border-t border-slate-100 ${r.gameWon ? 'bg-emerald-50' : ''}`}>
+                    <td className="px-2 py-1 font-bold">P{r.n}</td>
+                    <td className="px-2 py-1">{r.game}{r.isFinal ? '(F)' : ''}-{r.gp}</td>
+                    <td className="px-2 py-1 font-bold">{r.scorer}{r.gameWon ? ' ★G' : ''}</td>
+                    <td className="px-2 py-1">{r.server}:{r.serverName} → {r.receiver}:{r.receiverName}</td>
+                    <td className="px-2 py-1 tabular-nums">{r.scoreA}-{r.scoreB}{r.changeSides ? ' ⇄' : ''}</td>
+                    <td className="px-2 py-1 tabular-nums">{r.gamesA}-{r.gamesB}</td>
+                    <td className="px-2 py-1 tabular-nums">{r.totalA}-{r.totalB}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {hist.length > 12 && <button className="btn btn-sm mt-1" onClick={() => setShowAll((v) => !v)}>{showAll ? '最新12点のみ表示' : `すべて表示(${hist.length}点)`}</button>}
+      </section>
+    </div>
+  );
+}

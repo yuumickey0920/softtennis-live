@@ -1,3 +1,5 @@
+import type { FinishReason, GameResult, PointRecord, Side } from './tennisEngine';
+
 // データモデル。フィールド名は Supabase のテーブル列(snake_case)と一致させている。
 
 export type TournamentKind = 'individual' | 'team';
@@ -70,6 +72,15 @@ export interface Umpire {
   role: string;
 }
 
+export interface EntryInput {
+  /** 表示名(個人戦は選手名を「・」でつないだ形が既定) */
+  name: string;
+  affiliation: string;
+  /** 選手名(最大2名。サーバー選手の表示に使用) */
+  players: string[];
+  seed?: number | null;
+}
+
 export interface Entry {
   id: string;
   tournament_id: string;
@@ -84,12 +95,26 @@ export interface Entry {
 
 export type MatchStatus = 'wait' | 'live' | 'review' | 'done';
 
+export interface Warning {
+  side: Side;
+  /** Y=イエロー(警告) R=レッド */
+  card: 'Y' | 'R';
+  /** 該当事項 */
+  note: string;
+}
+export interface TimeoutNote {
+  side: Side;
+  note: string;
+}
+
 export interface Match {
   id: string;
   tournament_id: string;
   round_no: number;
   slot: number;
   round_label: string;
+  /** 種別(男/女/混合 など) */
+  category: string;
   venue_id: string | null;
   court_no: number | null;
   order_no: number | null;
@@ -97,22 +122,58 @@ export interface Match {
   entry_a: string | null;
   entry_b: string | null;
   umpire_id: string | null;
+  /** 正審 / 副審 / 線審(名前。未登録の手入力も可) */
+  chief_umpire: string;
+  assistant_umpire: string;
+  line_umpire: string;
   status: MatchStatus;
   game_format: GameFormat;
+  /** ファイナルゲームの先取ポイント(7 or 4) */
   final_points: number;
+  /** トス: 最初にサーブを打つ側 / サイドを選択したペア */
+  first_server: Side | null;
+  side_pair: Side | null;
   games_a: number;
   games_b: number;
+  /** 進行中ゲームのポイント(生の値) */
   points_a: number;
   points_b: number;
   winner_entry_id: string | null;
-  /** normal=通常 def=棄権 ret=途中棄権 wo=不戦勝 dq=失格 */
-  finish_reason: 'normal' | 'def' | 'ret' | 'wo' | 'dq';
-  /** umpire=審判(進行入力) hq=本部(結果入力) */
-  input_mode: 'umpire' | 'hq';
-  games: { a: number; b: number; final: boolean }[];
-  score_log: { k: 'a' | 'b'; g: number; f: boolean }[];
+  finish_reason: FinishReason;
+  input_mode: 'umpire' | 'hq' | 'self';
+  /** 確定したゲームの内訳 */
+  games: GameResult[];
+  /** ポイント履歴(P1, P2, …) */
+  score_log: PointRecord[];
+  warnings: Warning[];
+  timeouts: TimeoutNote[];
+  winner_no: string;
+  sign_confirmed: boolean;
+  /** HH:MM */
+  start_time: string;
+  end_time: string;
   started_at: string | null;
   ended_at: string | null;
+}
+
+export type MatchPatch = Partial<Omit<Match, 'id' | 'tournament_id'>>;
+
+export interface Submission {
+  id: string;
+  tournament_id: string;
+  match_id: string;
+  side: Side | null;
+  payload: SubmissionPayload;
+  status: 'pending' | 'approved' | 'rejected';
+  created_at: string;
+}
+export interface SubmissionPayload {
+  reason: FinishReason;
+  games_a: number;
+  games_b: number;
+  games: { a: number; b: number }[];
+  winner: Side | null;
+  note?: string;
 }
 
 export interface TeamTie {
