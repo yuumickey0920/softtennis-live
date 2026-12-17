@@ -1,0 +1,467 @@
+// ソフトテニス試合進行エンジン(純粋関数のみ。React・ストレージ・時計に依存しない)
+//
+// ■ ルール
+//  ・マッチ形式: 5ゲーム=3先取(2-2でファイナル) / 7ゲーム=4先取(3-3でファイナル) / 9ゲーム=5先取(4-4でファイナル)
+//  ・通常ゲーム: 4ポイント先取。3-3(デュース)以降は2ポイント差がつくまで続行。表示は 0,1,2,3,G
+//  ・ファイナルゲーム: 7ポイント先取(4ポイント先取に切替可)。(先取-1)-(先取-1)以降は2ポイント差
+//  ・サーブ権: 試合前に「最初にサーブを打つ側」を決めれば、以降は自動。
+//      通常ゲーム … ゲームごとに交代(奇数ゲーム=最初のサーバー側 / 偶数ゲーム=相手側)
+//      ファイナル … そのゲームのサーバー側から開始し、2ポイントごとに交代 (floor(ゲーム内合計/2) % 2)
+//  ・チェンジサイズ: 通常ゲーム=奇数ゲーム終了時(1,3,5,7…) / ファイナル=ゲーム内合計が 2,6,10,14…(合計%4===2)
+//  ・サービスを打つ選手: 各ペアのサービス番(通常ゲーム1回/ファイナルの2ポイント単位)ごとに2人が交互。最初は players[0]。
+//
+// 状態は「得点した側の列(points)」からの再生(replay)で常に導出する。
+// そのため Undo は末尾の1点を除いて再生するだけで、履歴・サーブ・ゲーム数がすべて整合する。
+
+export type Side = 'A' | 'B';
+export type GameFormat = 5 | 7 | 9;
+export type FinalPoints = 7 | 4;
+export type FinishReason = 'normal' | 'def' | 'ret' | 'wo' | 'dq';
+
+export interface EngineConfig {
+  gameFormat: GameFormat;
+  /** ファイナルゲームの先取ポイント(7 または 4) */
+  finalPoints: FinalPoints;
+}
+
+/** トス結果。この2点だけで全ゲームのS/Rが決まる。 */
+export interface Toss {
+  /** 最初にサーブ(S)を打つ側 */
+  firstServer: Side;
+  /** サイドを選択したペア */
+  sidePair: Side;
+}
+
+export interface PairNames {
+  /** ペア表示名(例: 山田・鈴木) */
+  pair: string;
+  /** 選手名(サーバー選手の表示に使用。最大2名) */
+  players: string[];
+}
+export type Names = Record<Side, PairNames>;
+
+/** 1点分の入力(得点側と任意の時刻) */
+export interface Scored {
+  side: Side;
+  /** ISO 時刻(任意) */
+  t?: string;
+}
+
+/** ポイント履歴 1件 */
+export interface PointRecord {
+  /** 通算ポイント番号 P1, P2, … */
+  n: number;
+  /** ゲーム番号 */
+  game: number;
+  /** ゲーム内ポイント番号(1〜) */
+  gp: number;
+  /** 得点した側 */
+  scorer: Side;
+  isFinal: boolean;
+  server: Side;
+  receiver: Side;
+  serverName: string;
+  receiverName: string;
+  /** この1点を取った直後のゲームスコア表示(0,1,2,3,G / DEUCE / AD / ファイナルは数字) */
+  scoreA: string;
+  scoreB: string;
+  /** この1点後のゲーム内ポイント(生の値) */
+  ptsA: number;
+  ptsB: number;
+  /** この1点後のゲームカウント */
+  gamesA: number;
+  gamesB: number;
+  /** この1点後の試合累計ポイント */
+  totalA: number;
+  totalB: number;
+  gameWon: Side | null;
+  matchWon: Side | null;
+  /** この1点でチェンジサイズが発生する */
+  changeSides: boolean;
+  t?: string;
+}
+
+export interface GameResult {
+  no: number;
+  a: number;
+  b: number;
+  final: boolean;
+  /** そのゲームの(開始時の)サーバー側。トス不明なら null */
+  server: Side | null;
+  winner: Side;
+}
+
+export interface CurrentGame {
+  no: number;
+  isFinal: boolean;
+  ptsA: number;
+  ptsB: number;
+  labelA: string;
+  labelB: string;
+  server: Side;
+  receiver: Side;
+  serverName: string;
+  receiverName: string;
+  /** このゲームの先取ポイント(通常4 / ファイナルは設定値) */
+  target: number;
+}
+
+export interface ChangeNotice {
+  kind: 'game' | 'final';
+  text: string;
+}
+
+export interface MatchState {
+  cfg: EngineConfig;
+  toss: Toss;
+  names: Names;
+  points: Scored[];
+  history: PointRecord[];
+  games: GameResult[];
+  gamesA: number;
+  gamesB: number;
+  current: CurrentGame;
+  totalA: number;
+  totalB: number;
+  pointNo: number;
+  finished: boolean;
+  winner: Side | null;
+  notice: ChangeNotice | null;
+  /** これまでのチェンジサイズ回数 */
+  swaps: number;
+  /** サイド選択ペアが現在「選んだサイド側」にいるか(false なら反対側) */
+  onChosenSide: Record<Side, boolean>;
+}
+
+// ───────────────────────── 基本ヘルパー ─────────────────────────
+
+export const other = (s: Side): Side => (s === 'A' ? 'B' : 'A');
+
+/** 勝利に必要なゲーム数(5→3, 7→4, 9→5) */
+export const gamesToWin = (f: GameFormat): number => (f + 1) / 2;
+
+/** ファイナルに入る時の双方のゲーム数(5→2, 7→3, 9→4) */
+export const finalEntryGames = (f: GameFormat): number => gamesToWin(f) - 1;
+
+/** 試合で最大何ゲームあるか(5→5, 7→7, 9→9) */
+export const maxGames = (f: GameFormat): number => f;
+
+export const isFinalGame = (cfg: EngineConfig, gamesA: number, gamesB: number): boolean => {
+  const k = finalEntryGames(cfg.gameFormat);
+  return gamesA === k && gamesB === k;
+};
+
+/** ゲーム番号(1〜)の開始サーバー。奇数=最初のサーバー、偶数=相手。 */
+export const gameServer = (firstServer: Side, gameNo: number): Side => (gameNo % 2 === 1 ? firstServer : other(firstServer));
+
+/** ゲーム内でこれまでに打たれた合計ポイント(gp)の時点でのサーバー */
+export const serverAt = (firstServer: Side, gameNo: number, isFinal: boolean, gp: number): Side => {
+  const base = gameServer(firstServer, gameNo);
+  return isFinal && Math.floor(gp / 2) % 2 === 1 ? other(base) : base;
+};
+
+/** ゲームの勝者(決着していなければ null) */
+export function gameWinner(a: number, b: number, target: number): Side | null {
+  if (a >= target && a - b >= 2) return 'A';
+  if (b >= target && b - a >= 2) return 'B';
+  return null;
+}
+
+/** ゲーム内スコアの表示(通常: 0,1,2,3,G / DEUCE / AD。ファイナル: 数字) */
+export function gameLabels(a: number, b: number, isFinal: boolean, winner: Side | null): { a: string; b: string } {
+  if (isFinal) return { a: String(a), b: String(b) };
+  if (winner) {
+    return winner === 'A' ? { a: 'G', b: String(Math.min(b, 3)) } : { a: String(Math.min(a, 3)), b: 'G' };
+  }
+  if (a >= 3 && b >= 3) {
+    if (a === b) return { a: 'DEUCE', b: 'DEUCE' };
+    return a > b ? { a: 'AD', b: '-' } : { a: '-', b: 'AD' };
+  }
+  return { a: String(a), b: String(b) };
+}
+
+function serverPlayer(names: Names, side: Side, idx: number): string {
+  const p = names[side].players;
+  return p[idx] || names[side].pair || `ペア${side}`;
+}
+function pairName(names: Names, side: Side): string {
+  return names[side].pair || names[side].players.filter(Boolean).join('・') || `ペア${side}`;
+}
+
+export const EMPTY_NAMES: Names = { A: { pair: '', players: [] }, B: { pair: '', players: [] } };
+
+// ───────────────────────── 再生(状態の導出) ─────────────────────────
+
+export function replay(cfg: EngineConfig, toss: Toss, names: Names, points: Scored[]): MatchState {
+  const w = gamesToWin(cfg.gameFormat);
+  let gamesA = 0;
+  let gamesB = 0;
+  let gameNo = 1;
+  let pa = 0;
+  let pb = 0;
+  let totalA = 0;
+  let totalB = 0;
+  let finished = false;
+  let winner: Side | null = null;
+  let swaps = 0;
+  const turns: Record<Side, number> = { A: 0, B: 0 };
+  let curKey = '';
+  const games: GameResult[] = [];
+  const history: PointRecord[] = [];
+  const used: Scored[] = [];
+
+  for (const pt of points) {
+    if (finished) break; // 決着後の入力は無視
+    const isFinal = isFinalGame(cfg, gamesA, gamesB);
+    const gp = pa + pb;
+    const server = serverAt(toss.firstServer, gameNo, isFinal, gp);
+    const key = isFinal ? `${gameNo}:${Math.floor(gp / 2)}` : `${gameNo}`;
+    if (key !== curKey) {
+      curKey = key;
+      turns[server] += 1;
+    }
+    const idx = (turns[server] - 1) % 2;
+
+    if (pt.side === 'A') {
+      pa += 1;
+      totalA += 1;
+    } else {
+      pb += 1;
+      totalB += 1;
+    }
+    const target = isFinal ? cfg.finalPoints : 4;
+    const gw = gameWinner(pa, pb, target);
+    const labels = gameLabels(pa, pb, isFinal, gw);
+    let matchWon: Side | null = null;
+    let change = false;
+    const recGameNo = gameNo;
+    const recPa = pa;
+    const recPb = pb;
+
+    if (gw) {
+      games.push({ no: gameNo, a: pa, b: pb, final: isFinal, server: gameServer(toss.firstServer, gameNo), winner: gw });
+      if (gw === 'A') gamesA += 1;
+      else gamesB += 1;
+      if (gamesA === w || gamesB === w) {
+        finished = true;
+        winner = gamesA === w ? 'A' : 'B';
+        matchWon = winner;
+      } else {
+        // 通常ゲーム終了: 奇数ゲーム終了時(累計ゲーム数が奇数)にチェンジサイズ
+        if ((gamesA + gamesB) % 2 === 1) change = true;
+        gameNo += 1;
+        pa = 0;
+        pb = 0;
+      }
+    } else if (isFinal && (pa + pb) % 4 === 2) {
+      change = true; // ファイナル: 合計ポイント 2,6,10,14…
+    }
+    if (change) swaps += 1;
+
+    const rec: PointRecord = {
+      n: history.length + 1,
+      game: recGameNo,
+      gp: recPa + recPb,
+      scorer: pt.side,
+      isFinal,
+      server,
+      receiver: other(server),
+      serverName: serverPlayer(names, server, idx),
+      receiverName: pairName(names, other(server)),
+      scoreA: labels.a,
+      scoreB: labels.b,
+      ptsA: recPa,
+      ptsB: recPb,
+      gamesA,
+      gamesB,
+      totalA,
+      totalB,
+      gameWon: gw,
+      matchWon,
+      changeSides: change,
+    };
+    if (pt.t) rec.t = pt.t;
+    history.push(rec);
+    used.push(pt);
+  }
+
+  // 現在のゲーム状態
+  const curFinal = finished ? (games[games.length - 1]?.final ?? false) : isFinalGame(cfg, gamesA, gamesB);
+  const curNo = finished ? games.length : gameNo;
+  const gp = pa + pb;
+  const curServer = serverAt(toss.firstServer, curNo, curFinal, gp);
+  // 次の1点を打つ選手(サービス番が切り替わる場合は次の番の選手)
+  const curKeyNext = curFinal ? `${curNo}:${Math.floor(gp / 2)}` : `${curNo}`;
+  const nextTurn = curKeyNext === curKey ? turns[curServer] : turns[curServer] + 1;
+  const curIdx = Math.max(0, nextTurn - 1) % 2;
+  const target = curFinal ? cfg.finalPoints : 4;
+  const curWinner = finished ? winner : null;
+  const lab = gameLabels(pa, pb, curFinal, finished ? gameWinner(pa, pb, target) : null);
+  void curWinner;
+
+  let notice: ChangeNotice | null = null;
+  if (!finished) {
+    if (curFinal && gp > 0 && gp % 4 === 2) {
+      notice = { kind: 'final', text: `ファイナルゲーム 合計${gp}ポイント — チェンジサイズ` };
+    } else if (!curFinal && gp === 0 && gamesA + gamesB > 0 && (gamesA + gamesB) % 2 === 1) {
+      notice = { kind: 'game', text: `第${gamesA + gamesB}ゲーム終了 — チェンジサイズ` };
+    }
+  }
+
+  return {
+    cfg,
+    toss,
+    names,
+    points: used,
+    history,
+    games,
+    gamesA,
+    gamesB,
+    current: {
+      no: curNo,
+      isFinal: curFinal,
+      ptsA: pa,
+      ptsB: pb,
+      labelA: lab.a,
+      labelB: lab.b,
+      server: curServer,
+      receiver: other(curServer),
+      serverName: serverPlayer(names, curServer, curIdx),
+      receiverName: pairName(names, other(curServer)),
+      target,
+    },
+    totalA,
+    totalB,
+    pointNo: history.length,
+    finished,
+    winner,
+    notice,
+    swaps,
+    onChosenSide: {
+      A: toss.sidePair === 'A' ? swaps % 2 === 0 : swaps % 2 === 1,
+      B: toss.sidePair === 'B' ? swaps % 2 === 0 : swaps % 2 === 1,
+    },
+  };
+}
+
+export function initialState(cfg: EngineConfig, toss: Toss, names: Names = EMPTY_NAMES): MatchState {
+  return replay(cfg, toss, names, []);
+}
+
+/** 1ポイント加算(決着済みなら変更なし) */
+export function addPoint(state: MatchState, side: Side, t?: string): MatchState {
+  if (state.finished) return state;
+  return replay(state.cfg, state.toss, state.names, [...state.points, { side, t }]);
+}
+
+/** 直前の1ポイントを戻す */
+export function undo(state: MatchState): MatchState {
+  if (state.points.length === 0) return state;
+  return replay(state.cfg, state.toss, state.names, state.points.slice(0, -1));
+}
+
+/** 名前やトス変更後に、同じ得点列で再計算する */
+export function rebuild(state: MatchState, patch: { toss?: Toss; names?: Names; cfg?: EngineConfig }): MatchState {
+  return replay(patch.cfg ?? state.cfg, patch.toss ?? state.toss, patch.names ?? state.names, state.points);
+}
+
+/** 得点列だけから状態を作る(保存済み履歴の復元用) */
+export function fromScoreLog(cfg: EngineConfig, toss: Toss, names: Names, log: Pick<PointRecord, 'scorer' | 't'>[]): MatchState {
+  return replay(cfg, toss, names, log.map((r) => ({ side: r.scorer, t: r.t })));
+}
+
+// ───────────────────────── 結果入力(本部・選手送信)の検証 ─────────────────────────
+
+/** 1ゲームのスコアとして成立するか(target: 通常4 / ファイナル=finalPoints) */
+export function validGameScore(a: number, b: number, target: number): boolean {
+  if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b < 0) return false;
+  const hi = Math.max(a, b);
+  const lo = Math.min(a, b);
+  if (hi < target) return false;
+  if (hi === target) return lo <= target - 2;
+  return hi - lo === 2;
+}
+
+export interface ResultInput {
+  reason: FinishReason;
+  gamesA: number;
+  gamesB: number;
+  /** ゲーム内訳(任意)。通常終了では入力した場合のみ検証する */
+  games: { a: number; b: number }[];
+  winner: Side | null;
+}
+
+export type ResultCheck =
+  | { ok: true; winner: Side; games: GameResult[]; gamesA: number; gamesB: number }
+  | { ok: false; error: string };
+
+export const REASON_LABEL: Record<FinishReason, string> = {
+  normal: '通常終了',
+  def: '棄権(DEF)',
+  ret: '途中棄権(RET)',
+  wo: '不戦勝(W.O.)',
+  dq: '失格(DQ)',
+};
+
+export function checkResult(cfg: EngineConfig, input: ResultInput, firstServer: Side | null = null): ResultCheck {
+  const w = gamesToWin(cfg.gameFormat);
+  const { reason } = input;
+  const ga = input.gamesA;
+  const gb = input.gamesB;
+  if (!Number.isInteger(ga) || !Number.isInteger(gb) || ga < 0 || gb < 0) return { ok: false, error: 'ゲームカウントは0以上の整数で入力してください' };
+  if (ga > w || gb > w) return { ok: false, error: `この形式(${cfg.gameFormat}ゲーム)では ${w} ゲームを超えるカウントは入力できません` };
+
+  const breakdown = input.games.filter((g) => !(Number.isNaN(g.a) && Number.isNaN(g.b)));
+
+  const toGames = (list: { a: number; b: number }[]): GameResult[] =>
+    list.map((g, i) => ({
+      no: i + 1,
+      a: g.a,
+      b: g.b,
+      final: i === 2 * (w - 1),
+      server: firstServer ? gameServer(firstServer, i + 1) : null,
+      winner: g.a > g.b ? 'A' : 'B',
+    }));
+
+  if (reason === 'normal') {
+    const aWins = ga === w && gb < w;
+    const bWins = gb === w && ga < w;
+    if (!aWins && !bWins) return { ok: false, error: `通常終了は、どちらかが ${w} ゲームを取り、もう一方が ${w - 1} ゲーム以下である必要があります` };
+    const winner: Side = aWins ? 'A' : 'B';
+    if (input.winner && input.winner !== winner) return { ok: false, error: '勝者がゲームカウントと一致しません' };
+    if (breakdown.length === 0) return { ok: true, winner, games: [], gamesA: ga, gamesB: gb };
+    if (breakdown.length !== ga + gb) return { ok: false, error: `ゲーム内訳の件数(${breakdown.length})がゲームカウントの合計(${ga + gb})と一致しません` };
+    let ta = 0;
+    let tb = 0;
+    for (let i = 0; i < breakdown.length; i++) {
+      const g = breakdown[i];
+      const isFinal = i === 2 * (w - 1);
+      const target = isFinal ? cfg.finalPoints : 4;
+      if (!validGameScore(g.a, g.b, target)) {
+        return { ok: false, error: `第${i + 1}ゲームのスコア ${g.a}-${g.b} は${isFinal ? `ファイナル(${cfg.finalPoints}ポイント先取)` : '通常ゲーム(4ポイント先取・3-3以降2ポイント差)'}として成立しません` };
+      }
+      if (ta === w || tb === w) return { ok: false, error: '勝敗が決まった後にゲームが続いています' };
+      if (g.a > g.b) ta++;
+      else tb++;
+    }
+    if (ta !== ga || tb !== gb) return { ok: false, error: `ゲーム内訳の勝敗(${ta}-${tb})がゲームカウント(${ga}-${gb})と一致しません` };
+    return { ok: true, winner, games: toGames(breakdown), gamesA: ga, gamesB: gb };
+  }
+
+  // 通常終了以外: 勝者は必須
+  if (!input.winner) return { ok: false, error: '勝者を選択してください' };
+  if (reason === 'ret') {
+    if (ga >= w || gb >= w) return { ok: false, error: '途中棄権は、双方のゲームカウントが勝利ゲーム数に達していない状態で入力してください(達している場合は通常終了)' };
+  }
+  const games = breakdown.length > 0 && breakdown.every((g) => Number.isInteger(g.a) && Number.isInteger(g.b) && g.a >= 0 && g.b >= 0 && g.a !== g.b) ? toGames(breakdown) : [];
+  return { ok: true, winner: input.winner, games, gamesA: ga, gamesB: gb };
+}
+
+/** 一覧用の結果テキスト(例: 4-2 / W.O. / DEF) */
+export function resultText(reason: FinishReason, gamesA: number, gamesB: number): string {
+  if (reason === 'wo') return 'W.O.';
+  if (reason === 'def') return gamesA + gamesB > 0 ? `${gamesA}-${gamesB} DEF` : 'DEF';
+  if (reason === 'dq') return gamesA + gamesB > 0 ? `${gamesA}-${gamesB} DQ` : 'DQ';
+  if (reason === 'ret') return `${gamesA}-${gamesB} RET`;
+  return `${gamesA}-${gamesB}`;
+}

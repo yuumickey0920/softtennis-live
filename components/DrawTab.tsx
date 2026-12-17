@@ -1,0 +1,263 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import type { Repository } from '@/lib/repository';
+import type { Entry, Match, Tournament } from '@/lib/types';
+import { applySeedSet, BYE, buildConsolation, buildFromPositions, buildLeague, buildMultiSheet, diffMatches, duplicatesIn, positionsOf, swapPositions, type DrawGroup, type Slot } from '@/lib/draw';
+import { autoAssignCourts } from '@/lib/bracket';
+import { MatchModal } from './MatchModal';
+import { DrawView } from './DrawView';
+import type { Board } from './useBoard';
+
+type Method = 'tournament' | 'league';
+
+/** 運営: ドロー生成(複数枚・リーグ)・枠編集(入替・BYE・未定)・シード指定・コンソレーション */
+export function DrawTab({ repo, t, board, onOpenMatch, onAnalytics, onChanged }: { repo: Repository; t: Tournament; board: Board; onOpenMatch(id: string): void; onAnalytics(id: string): void; onChanged(t: Tournament): void }) {
+  const [modalId, setModalId] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [cat, setCat] = useState('');
+  const [method, setMethod] = useState<Method>('tournament');
+  const [sheets, setSheets] = useState(1);
+  const [blocks, setBlocks] = useState(1);
+  const team = t.kind === 'team';
+
+  const cats = useMemo(() => [...new Set(board.entries.filter((e) => !e.withdrawn).map((e) => e.category))].sort(), [board.entries]);
+  useEffect(() => {
+    if (!cats.includes(cat)) setCat(cats[0] ?? '');
+  }, [cats, cat]);
+  const catEntries = useMemo(() => board.entries.filter((e) => !e.withdrawn && e.category === cat), [board.entries, cat]);
+  const modal = modalId ? board.matches.find((m) => m.id === modalId) : undefined;
+
+  const run = async (fn: () => Promise<string | void>) => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await fn();
+      if (r) setMsg({ ok: true, text: r });
+    } catch (e) {
+      setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const create = () => {
+    const old = board.matches.filter((m) => m.category === cat);
+    const started = old.some((m) => m.status !== 'wait' && !m.bye);
+    if (old.length > 0 && !window.confirm(started ? `「${cat || '種別なし'}」のドローを作り直します。入力済みの結果・得点はすべて消えます。よろしいですか?` : `「${cat || '種別なし'}」のドローを作り直します(コート割付も初期化されます)。よろしいですか?`)) return;
+    void run(async () => {
+      const ids = catEntries.map((e) => e.id);
+      const base = { category: cat, gameFormat: t.game_format };
+      const ms = method === 'league' ? buildLeague(t.id, ids, { ...base, blocks }) : buildMultiSheet(t.id, ids, { ...base, sheets });
+      if (old.length) await repo.deleteMatches(old.map((m) => m.id));
+      await repo.addMatches(t.id, ms);
+      await board.reload();
+      return `「${cat || '種別なし'}」のドローを作成しました(${ms.length}試合)。`;
+    });
+  };
+
+  const autoCourt = () =>
+    run(async () => {
+      if (!window.confirm('試合をコートへ自動割当します(現在の割付は上書きされます)。よろしいですか?')) return;
+      const plan = autoAssignCourts(board.matches.filter((m) => !m.bye && !m.parent_id), t.venues);
+      for (const [id, patch] of Object.entries(plan)) await board.patchMatch(id, patch);
+      return 'コートへ自動割当しました。「進行表」タブで確認・調整できます。';
+    });
+
+  return (
+    <div className="space-y-4">
+      <section className="card space-y-3">
+        <h2 className="text-base font-bold">ドローを作成</h2>
+        {cats.length === 0 ? (
+          <p className="text-sm text-slate-500">先に「エントリー」タブでエントリーを登録してください。</p>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-end gap-3">
+              <div>
+                <label className="label" htmlFor="dcat">種別</label>
+                <select id="dcat" className="input w-auto" value={cat} onChange={(e) => setCat(e.target.value)}>
+                  {cats.map((c) => <option key={c} value={c}>{c || '種別なし'}({board.entries.filter((e) => !e.withdrawn && e.category === c).length}組)</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="label" htmlFor="dmethod">形式</label>
+                <select id="dmethod" className="input w-auto" value={method} onChange={(e) => setMethod(e.target.value as Method)}>
+                  <option value="tournament">トーナメント</option>
+                  <option value="league">リーグ戦(総当たり)</option>
+                </select>
+              </div>
+              {method === 'tournament' ? (
+                <div>
+                  <label className="label" htmlFor="dsheets">トーナメント枚数</label>
+                  <select id="dsheets" className="input w-auto" value={sheets} onChange={(e) => setSheets(Number(e.target.value))}>
+                    <option value={1}>1枚</option>
+                    <option value={2}>2枚(+決勝トーナメント)</option>
+                    <option value={4}>4枚(+決勝トーナメント)</option>
+                  </select>
+                </div>
+              ) : (
+                <div>
+                  <label className="label" htmlFor="dblocks">ブロック数</label>
+                  <select id="dblocks" className="input w-auto" value={blocks} onChange={(e) => setBlocks(Number(e.target.value))}>
+                    {[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}ブロック</option>)}
+                  </select>
+                </div>
+              )}
+              <button className="btn btn-primary" onClick={create} disabled={busy || catEntries.length < 2}>{board.matches.some((m) => m.category === cat) ? 'ドローを作り直す' : 'ドローを作成'}</button>
+            </div>
+            <p className="text-xs text-slate-600">エントリー番号(No)順がシード順です。枠が埋まらない場合は BYE(不戦勝)として自動で勝ち上がります。{team && ' 団体戦では各対戦のオーダーを「試合・コート」から提出します。'}</p>
+            {team && (
+              <label className="flex items-center gap-2 text-sm">1対戦の試合数(オーダー枠)
+                <select className="input w-auto" value={t.settings.team_rubbers ?? 3} onChange={(e) => void run(async () => { onChanged(await repo.updateSettings(t.id, { ...t.settings, team_rubbers: Number(e.target.value) })); })}>
+                  {[3, 5, 7].map((n) => <option key={n} value={n}>{n}試合</option>)}
+                </select>
+              </label>
+            )}
+          </>
+        )}
+        {board.matches.length > 0 && <button className="btn btn-sm" onClick={() => void autoCourt()} disabled={busy}>全試合をコートへ自動割当</button>}
+      </section>
+
+      {msg && <p role="status" className={`notice ${msg.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-red-200 bg-red-50 text-red-800'}`}>{msg.text}</p>}
+
+      <DrawView
+        matches={board.matches}
+        map={board.entryMap}
+        fav={null}
+        onOpen={(m) => setModalId(m.id)}
+        adminSlot={(g) => (g ? <DrawEditor key={g.key} repo={repo} t={t} board={board} group={g} entries={board.entries.filter((e) => !e.withdrawn && e.category === g.category)} run={run} busy={busy} /> : null)}
+      />
+
+      {modal && (
+        <MatchModal t={t} m={modal} map={board.entryMap} fav={null} onClose={() => setModalId(null)} onAnalytics={(m) => onAnalytics(m.id)}>
+          <button className="btn" onClick={() => onOpenMatch(modal.id)}>操作画面を開く</button>
+        </MatchModal>
+      )}
+    </div>
+  );
+}
+
+function DrawEditor({ repo, t, board, group, entries, run, busy }: { repo: Repository; t: Tournament; board: Board; group: DrawGroup; entries: Entry[]; run(fn: () => Promise<string | void>): Promise<void>; busy: boolean }) {
+  const isMain = group.kind === 'main';
+  const original = useMemo(() => (isMain ? positionsOf(group.matches) : []), [group.matches, isMain]);
+  const [pos, setPos] = useState<Slot[]>(original);
+  const [a, setA] = useState(-1);
+  const [b, setB] = useState(-1);
+  const [seed, setSeed] = useState({ group: 0, seed: '', r1a: '', r1b: '', mirror: false });
+  useEffect(() => setPos(original), [original]);
+
+  const hasFeeder = group.matches.some((m) => board.matches.some((x) => x.next_id === m.id || x.loser_next_id === m.id));
+  const started = group.matches.some((m) => m.status !== 'wait' && !m.bye);
+  const dirty = JSON.stringify(pos) !== JSON.stringify(original);
+  const dups = duplicatesIn(pos);
+  const groupsOf4 = Math.floor(pos.length / 4);
+  const nameOf = (id: string) => entries.find((e) => e.id === id)?.name ?? '?';
+  const consolation = board.matches.some((m) => m.category === group.category && m.kind === 'consolation');
+  const locked = started || (consolation && group.draw !== 'コンソレーション');
+
+  if (!isMain)
+    return null;
+
+  const apply = () =>
+    run(async () => {
+      if (dups.length) throw new Error(`同じエントリーが複数の枠にいます: ${dups.map(nameOf).join('、')}`);
+      const next = buildFromPositions(t.id, pos, { category: group.category, draw: group.draw, gameFormat: t.game_format });
+      const d = diffMatches(group.matches, next);
+      for (const u of d.updates) await repo.updateMatch(u.id, u.patch);
+      if (d.adds.length) await repo.addMatches(t.id, d.adds);
+      if (d.deletes.length) await repo.deleteMatches(d.deletes);
+      await board.reload();
+      return '枠の配置を反映しました。BYE は自動で勝ち上がり、次ラウンドの枠にも反映されています。';
+    });
+
+  const makeConsolation = () =>
+    run(async () => {
+      const { created, links } = buildConsolation(t.id, group.matches, { category: group.category, draw: 'コンソレーション', gameFormat: t.game_format });
+      await repo.addMatches(t.id, created);
+      for (const l of links) await repo.updateMatch(l.id, l.patch);
+      await board.reload();
+      return 'コンソレーション(敗者戦)を作成しました。1回戦の敗者が自動で進出します。';
+    });
+
+  const sel = (i: number) => (
+    <select key={i} className="input w-full !min-h-[34px] !py-0.5 text-xs" aria-label={`枠${i + 1}`} value={pos[i] ?? ''} onChange={(e) => setPos(pos.map((x, k) => (k === i ? (e.target.value === '' ? null : e.target.value) : x)))}>
+      <option value="">未定</option>
+      <option value={BYE}>BYE(不戦勝)</option>
+      {entries.map((en) => <option key={en.id} value={en.id}>{en.seed ?? '-'} {en.name}</option>)}
+    </select>
+  );
+
+  return (
+    <section className="card space-y-3" aria-label="ドロー編集">
+      <h3 className="text-base font-bold">「{group.draw || 'トーナメント'}」の編集</h3>
+      {locked && <p className="notice border-amber-200 bg-amber-50 text-amber-800">{started ? '試合が始まっているため、枠の編集はできません(結果の取り消しが必要です)。' : 'コンソレーションを作成済みのため、枠の編集はできません(ドローを作り直してください)。'}</p>}
+      {!locked && (
+        <>
+          <p className="text-xs text-slate-600">枠番号は 左上→左下→右上→右下 の順(上から下へ連番)です。プルダウンで変更し、最後に「配置を反映」を押します。</p>
+          <div className="grid max-h-80 gap-1.5 overflow-y-auto sm:grid-cols-2">
+            {pos.map((_, i) => (
+              <label key={i} className="flex items-center gap-1.5 text-xs">
+                <span className="w-7 shrink-0 text-right font-bold text-slate-500">{i + 1}</span>
+                {sel(i)}
+              </label>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="text-xs">入れ替え 枠
+              <select className="input ml-1 inline-block w-auto !min-h-[34px] !py-0.5" value={a} onChange={(e) => setA(Number(e.target.value))} aria-label="入れ替え元"><option value={-1}>-</option>{pos.map((_, i) => <option key={i} value={i}>{i + 1}</option>)}</select>
+            </label>
+            <label className="text-xs">⇔
+              <select className="input ml-1 inline-block w-auto !min-h-[34px] !py-0.5" value={b} onChange={(e) => setB(Number(e.target.value))} aria-label="入れ替え先"><option value={-1}>-</option>{pos.map((_, i) => <option key={i} value={i}>{i + 1}</option>)}</select>
+            </label>
+            <button className="btn btn-sm" disabled={a < 0 || b < 0 || a === b} onClick={() => { setPos(swapPositions(pos, a, b)); setA(-1); setB(-1); }}>入れ替える</button>
+          </div>
+
+          {groupsOf4 > 0 && (
+            <fieldset className="space-y-2 rounded-xl border border-slate-200 p-3">
+              <legend className="px-1 text-sm font-bold">シード指定(2回戦待機)</legend>
+              <p className="text-xs text-slate-600">シードペアと、それに絡む1回戦の2ペアをセットで指定します。4枠のブロックに [シード・BYE・1回戦の2組] を配置します。</p>
+              <div className="grid gap-2 sm:grid-cols-4">
+                <label className="text-xs">ブロック
+                  <select className="input mt-0.5 w-full !min-h-[34px] !py-0.5" value={seed.group} onChange={(e) => setSeed({ ...seed, group: Number(e.target.value) })} aria-label="シードのブロック">
+                    {Array.from({ length: groupsOf4 }, (_, i) => <option key={i} value={i}>枠{i * 4 + 1}〜{i * 4 + 4}</option>)}
+                  </select>
+                </label>
+                {([['seed', 'シードペア(エントリー番号)'], ['r1a', '1回戦ペアA'], ['r1b', '1回戦ペアB']] as const).map(([k, l]) => (
+                  <label key={k} className="text-xs">{l}
+                    <select className="input mt-0.5 w-full !min-h-[34px] !py-0.5" value={seed[k]} onChange={(e) => setSeed({ ...seed, [k]: e.target.value })} aria-label={l}>
+                      <option value="">選択</option>
+                      {entries.map((en) => <option key={en.id} value={en.id}>{en.seed ?? '-'} {en.name}</option>)}
+                    </select>
+                  </label>
+                ))}
+              </div>
+              <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={seed.mirror} onChange={(e) => setSeed({ ...seed, mirror: e.target.checked })} />シードを下側に置く(1回戦の2組を上側に)</label>
+              <button className="btn btn-sm" onClick={() => {
+                try {
+                  // 同じエントリーが他の枠にいたら外して未定にする
+                  const ids = [seed.seed, seed.r1a, seed.r1b];
+                  const cleared = pos.map((x) => (x && ids.includes(x) ? null : x));
+                  setPos(applySeedSet(cleared, seed.group, { seed: seed.seed, r1a: seed.r1a, r1b: seed.r1b }, seed.mirror));
+                  setSeed({ ...seed, seed: '', r1a: '', r1b: '' });
+                } catch (e) {
+                  window.alert(e instanceof Error ? e.message : String(e));
+                }
+              }}>この指定を枠に入れる</button>
+            </fieldset>
+          )}
+          {dups.length > 0 && <p role="alert" className="notice border-red-200 bg-red-50 text-red-800">重複: {dups.map(nameOf).join('、')}</p>}
+          <div className="flex flex-wrap gap-2">
+            <button className="btn btn-primary" onClick={() => void apply()} disabled={busy || !dirty || dups.length > 0}>配置を反映</button>
+            <button className="btn" onClick={() => setPos(original)} disabled={!dirty}>変更を取り消す</button>
+          </div>
+        </>
+      )}
+      <div className="border-t border-slate-100 pt-3">
+        <button className="btn btn-sm" onClick={() => void makeConsolation()} disabled={busy || consolation || hasFeeder}>コンソレーション(敗者戦)を作成</button>
+        {consolation && <span className="ml-2 text-xs text-slate-500">作成済み</span>}
+        <p className="mt-1 text-xs text-slate-500">1回戦で負けたペアが進む敗者戦(交流戦)の枠を作ります。</p>
+      </div>
+    </section>
+  );
+}

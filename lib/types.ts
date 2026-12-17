@@ -1,0 +1,237 @@
+import type { FinishReason, GameResult, PointRecord, Side } from './tennisEngine';
+
+// データモデル。フィールド名は Supabase のテーブル列(snake_case)と一致させている。
+
+export type TournamentKind = 'individual' | 'team';
+export type GameFormat = 5 | 7 | 9;
+
+export interface Organization {
+  id: string;
+  name: string;
+}
+
+/** 会場。コート数は会場ごとに持つ。 */
+export interface Venue {
+  id: string;
+  name: string;
+  courts: number;
+}
+
+export interface TournamentSettings {
+  /** 結果の二者確認(選手・審判)を使う */
+  two_step?: boolean;
+  /** 選手のスマホからのセルフチェックインを受け付ける */
+  self_check_in?: boolean;
+  /** 現在適用中の進行表パターンID */
+  schedule_pattern?: string;
+  /** 事前登録した進行表パターン(晴天/雨天など) */
+  patterns?: SchedulePattern[];
+  /** 団体戦: 1対戦あたりの試合数(オーダー枠数) 既定3 */
+  team_rubbers?: number;
+}
+
+export interface SchedulePattern {
+  id: string;
+  name: string;
+  /** 試合ID → コート割当 */
+  assign: Record<string, { venue_id: string | null; court_no: number | null; order_no: number | null }>;
+  /** このパターンで使う会場(コート数の上書きなし。表示用メモ) */
+  note?: string;
+}
+
+export interface Tournament {
+  id: string;
+  org_id: string;
+  name: string;
+  /** 開催日 YYYY-MM-DD */
+  held_on: string;
+  kind: TournamentKind;
+  game_format: GameFormat;
+  /** 全会場のコート数の合計 */
+  court_count: number;
+  venues: Venue[];
+  /** ゲストサイト(/live)の公開スイッチ */
+  published: boolean;
+  archived: boolean;
+  settings: TournamentSettings;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TournamentInput {
+  name: string;
+  held_on: string;
+  kind: TournamentKind;
+  game_format: GameFormat;
+  venues: Venue[];
+}
+
+export interface Session {
+  user_id: string;
+  email: string;
+  org_id: string;
+  org_name: string;
+  /** ブラウザ内モック(デモ)のセッションか */
+  demo: boolean;
+}
+
+// ───── 第2段階以降で使うテーブルの型(スキーマは supabase/schema.sql に作成済み) ─────
+
+export interface Umpire {
+  id: string;
+  tournament_id: string;
+  name: string;
+  affiliation: string;
+  role: string;
+}
+
+export interface EntryInput {
+  /** 表示名(個人戦は選手名を「・」でつないだ形が既定) */
+  name: string;
+  affiliation: string;
+  /** 選手名(最大2名。サーバー選手の表示に使用) */
+  players: string[];
+  seed?: number | null;
+  /** 種別(男/女/混合 など。同じ種別のエントリーで1つのドローを作る) */
+  category?: string;
+}
+
+export interface Entry {
+  id: string;
+  tournament_id: string;
+  seed: number | null;
+  name: string;
+  affiliation: string;
+  players: string[];
+  checked_in: boolean;
+  checked_in_at: string | null;
+  withdrawn: boolean;
+  category: string;
+}
+
+export type MatchStatus = 'wait' | 'live' | 'review' | 'done';
+
+export interface Warning {
+  side: Side;
+  /** Y=イエロー(警告) R=レッド */
+  card: 'Y' | 'R';
+  /** 該当事項 */
+  note: string;
+}
+export interface TimeoutNote {
+  side: Side;
+  note: string;
+}
+
+export interface Match {
+  id: string;
+  tournament_id: string;
+  round_no: number;
+  slot: number;
+  round_label: string;
+  /** 種別(男/女/混合 など) */
+  category: string;
+  venue_id: string | null;
+  court_no: number | null;
+  order_no: number | null;
+  day_no: number;
+  entry_a: string | null;
+  entry_b: string | null;
+  umpire_id: string | null;
+  /** 正審 / 副審 / 線審(名前。未登録の手入力も可) */
+  chief_umpire: string;
+  assistant_umpire: string;
+  line_umpire: string;
+  status: MatchStatus;
+  game_format: GameFormat;
+  /** ファイナルゲームの先取ポイント(7 or 4) */
+  final_points: number;
+  /** トス: 最初にサーブを打つ側 / サイドを選択したペア */
+  first_server: Side | null;
+  side_pair: Side | null;
+  games_a: number;
+  games_b: number;
+  /** 進行中ゲームのポイント(生の値) */
+  points_a: number;
+  points_b: number;
+  winner_entry_id: string | null;
+  finish_reason: FinishReason;
+  input_mode: 'umpire' | 'hq' | 'self';
+  /** 確定したゲームの内訳 */
+  games: GameResult[];
+  /** ポイント履歴(P1, P2, …) */
+  score_log: PointRecord[];
+  warnings: Warning[];
+  timeouts: TimeoutNote[];
+  winner_no: string;
+  sign_confirmed: boolean;
+  /** HH:MM */
+  start_time: string;
+  end_time: string;
+  started_at: string | null;
+  ended_at: string | null;
+  // ── 第3段階 ──
+  /** ドロー(シート)名。例: 第1トーナメント / 決勝トーナメント / コンソレーション / リーグA */
+  draw: string;
+  /** ドローの種類 */
+  kind: DrawKind;
+  /** 勝者の進出先(省略時は同じドローの次ラウンド) */
+  next_id: string | null;
+  next_slot: Side | null;
+  /** 敗者の進出先(コンソレーション・交流戦) */
+  loser_next_id: string | null;
+  loser_next_slot: Side | null;
+  /** 不戦勝枠(片側が BYE)。空いている側が BYE */
+  bye: boolean;
+  /** 団体戦: 個別試合の親(対戦)ID と試合番号 */
+  parent_id: string | null;
+  rubber_no: number | null;
+  /** 個別試合の出場ペア(団体戦)。指定時はエントリー名より優先 */
+  pair_a: PairInfo | null;
+  pair_b: PairInfo | null;
+  /** 団体戦: 提出されたオーダー(試合番号ごとの選手名) */
+  orders: Orders | null;
+}
+
+export type DrawKind = 'main' | 'consolation' | 'league';
+export interface PairInfo {
+  pair: string;
+  players: string[];
+  affiliation?: string;
+}
+export interface Orders {
+  A: string[][];
+  B: string[][];
+}
+
+export type MatchPatch = Partial<Omit<Match, 'id' | 'tournament_id'>>;
+
+export interface Submission {
+  id: string;
+  tournament_id: string;
+  match_id: string;
+  side: Side | null;
+  payload: SubmissionPayload;
+  status: 'pending' | 'approved' | 'rejected';
+  created_at: string;
+}
+export interface SubmissionPayload {
+  reason: FinishReason;
+  games_a: number;
+  games_b: number;
+  games: { a: number; b: number }[];
+  winner: Side | null;
+  note?: string;
+}
+
+export interface TeamTie {
+  id: string;
+  tournament_id: string;
+  round_no: number;
+  slot: number;
+  team_a: string | null;
+  team_b: string | null;
+  status: MatchStatus;
+  winner_team: string | null;
+  rubbers: unknown[];
+}
