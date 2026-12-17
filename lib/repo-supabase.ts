@@ -251,6 +251,7 @@ export function createSupabaseRepository(): Repository {
       if (patch.players !== undefined) v.players = patch.players.map((p) => p.trim()).filter(Boolean).slice(0, 12);
       if (patch.seed !== undefined) v.seed = patch.seed;
       if (patch.category !== undefined) v.category = patch.category.trim();
+      if (patch.withdrawn !== undefined) v.withdrawn = patch.withdrawn;
       const r = await sb().from('entries').update(v).eq('id', id).select('*').single();
       if (r.error) fail(r.error, 'エントリーの更新に失敗しました');
       return toEntry(r.data as Entry);

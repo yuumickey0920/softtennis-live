@@ -6,6 +6,8 @@ import type { Orders, Tournament } from '@/lib/types';
 import { applyOrders, DEFAULT_RUBBERS, rubbersOf } from '@/lib/team';
 import { tieScore } from '@/lib/flow';
 import { lineOf, roundTitle, STATUS_LABEL } from '@/lib/matchOps';
+import { deadlineCfg, prevTieEnd } from '@/lib/deadlines';
+import { DeadlineBox } from './DeadlineBox';
 import type { Board } from './useBoard';
 
 /** 団体戦の対戦: オーダー提出 → 個別試合の生成 → 勝敗の自動集計 */
@@ -35,6 +37,15 @@ export function TieConsole({ repo, t, board, tieId, onBack, onOpenMatch, onSingl
   const l = lineOf(tie, board.entryMap);
   const sc = tieScore(tie, board.matches);
   const locked = rubbers.some((r) => r.status !== 'wait');
+  const dcfg = deadlineCfg(t.settings.team_deadlines);
+  const prevEnd = dcfg.enabled ? prevTieEnd(tie, board.matches) : null;
+  const yellow = async (label: string) => {
+    const side = (window.prompt(`${label}の遅れ: どちらのチームにイエローカードを記録しますか?(A または B)`, 'A') ?? '').trim().toUpperCase();
+    if (side !== 'A' && side !== 'B') return;
+    await repo.updateMatch(tie.id, { warnings: [...tie.warnings, { side, card: 'Y', note: `${label}の遅れ` }] });
+    await board.reload();
+    setOk(`${side}チームにイエローカード(${label}の遅れ)を記録しました。`);
+  };
 
   const setName = (side: 'A' | 'B', i: number, j: number, v: string) =>
     setOrders((o) => ({ ...o, [side]: o[side].map((pair, k) => (k === i ? pair.map((x, jj) => (jj === j ? v : x)) : pair)) }));
@@ -86,6 +97,14 @@ export function TieConsole({ repo, t, board, tieId, onBack, onOpenMatch, onSingl
       <p className="text-sm font-bold" data-testid="tie-score">チーム勝敗 {sc.winsA}-{sc.winsB}{sc.total ? `(${sc.need}勝で決着)` : ''}{tie.status === 'done' ? ' 決着' : ''}</p>
       {(err) && <p role="alert" className="notice border-red-200 bg-red-50 text-red-800">{err}</p>}
       {ok && <p role="status" className="notice border-emerald-200 bg-emerald-50 text-emerald-800">{ok}</p>}
+
+      {prevEnd !== null && rubbers.length === 0 && (
+        <section className="card space-y-2">
+          <h3 className="text-base font-bold">連続する対戦の期限</h3>
+          <DeadlineBox endMs={prevEnd} cfg={dcfg} onYellow={(l) => void yellow(l)} />
+        </section>
+      )}
+      {tie.warnings.length > 0 && <p className="text-sm font-bold text-yellow-800">🟨 {tie.warnings.map((w) => `${w.side}チーム ${w.note}`).join(' / ')}</p>}
 
       <section className="card space-y-3">
         <h3 className="text-base font-bold">オーダー提出</h3>

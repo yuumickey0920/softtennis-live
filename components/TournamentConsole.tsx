@@ -19,12 +19,14 @@ import { UmpiresTab } from './UmpiresTab';
 import { AnalyticsView } from './AnalyticsView';
 import { CheckinTab } from './CheckinTab';
 import { DrawTab } from './DrawTab';
+import { ModeSettings } from './ModeSettings';
+import { NoticesTab } from './NoticesTab';
 import { ScheduleTab } from './ScheduleTab';
 import { TieConsole } from './TieConsole';
 import { isTie } from '@/lib/team';
 import { useBoard } from './useBoard';
 
-type Tab = 'overview' | 'entries' | 'draw' | 'schedule' | 'matches' | 'checkin' | 'umpires' | 'share';
+type Tab = 'overview' | 'entries' | 'draw' | 'schedule' | 'matches' | 'checkin' | 'notices' | 'umpires' | 'share';
 
 interface Props {
   tournament: Tournament;
@@ -72,7 +74,7 @@ function ConsoleInner({ repo, t, onChanged }: { repo: Repo; t: Tournament; onCha
           </div>
         </div>
         <nav className="mx-auto flex max-w-5xl gap-1 overflow-x-auto px-4 pb-2" aria-label="大会メニュー">
-          {([['overview', '概要・設定'], ['entries', 'エントリー'], ['draw', 'ドロー'], ['schedule', '進行表'], ['matches', `試合・コート${pending ? `(${pending})` : ''}`], ['checkin', '受付'], ['umpires', '審判・担当者'], ['share', '公開・共有']] as const).map(([k, l]) => (
+          {([['overview', '概要・設定'], ['entries', 'エントリー'], ['draw', 'ドロー'], ['schedule', '進行表'], ['matches', `試合・コート${pending ? `(${pending})` : ''}`], ['checkin', '受付'], ['notices', '掲示板'], ['umpires', '審判・担当者'], ['share', '公開・共有']] as const).map(([k, l]) => (
             <button key={k} onClick={() => { setTab(k); setOpenMatch(null); setAnalyticsId(null); }} aria-current={tab === k ? 'page' : undefined}
               className={`min-h-[40px] shrink-0 rounded-lg px-4 text-sm font-bold ${tab === k ? 'bg-brand text-white' : 'bg-slate-100 text-slate-700'}`}>
               {l}
@@ -83,6 +85,8 @@ function ConsoleInner({ repo, t, onChanged }: { repo: Repo; t: Tournament; onCha
 
       <main className="mx-auto max-w-5xl space-y-4 px-4 py-6">
         {!analyticsId && tab === 'overview' && <Overview t={t} onChanged={onChanged} />}
+        {!analyticsId && tab === 'overview' && <ModeSettings repo={repo} t={t} onChanged={onChanged} />}
+        {!analyticsId && tab === 'notices' && <NoticesTab repo={repo} t={t} board={board} onChanged={onChanged} />}
         {analyticsId && (() => {
           const am = board.matches.find((m) => m.id === analyticsId);
           return (

@@ -9,7 +9,10 @@ import { fmtDate, formatLabel, kindLabel } from '@/lib/format';
 import { lineOf, matchResultText, roundTitle, STATUS_LABEL, toEntryMap, type EntryMap } from '@/lib/matchOps';
 import { useFavorites, isFavMatch } from '@/lib/favorites';
 import { courtCols, oopOf, queues, scheduleMatches } from '@/lib/oop';
-import { rubbersOf } from '@/lib/team';
+import { isTie, rubbersOf } from '@/lib/team';
+import { deadlineCfg, prevTieEnd } from '@/lib/deadlines';
+import { DeadlineBox } from './DeadlineBox';
+import { NoticeBoard } from './NoticeBoard';
 import { Logo } from './Logo';
 import { Scoresheet } from './Scoresheet';
 import { AnalyticsView } from './AnalyticsView';
@@ -121,16 +124,33 @@ export function GuestSite() {
     };
   }, [tid, published]);
 
-  const shell = (children: React.ReactNode) => (
+  const share = async () => {
+    const url = window.location.href;
+    try {
+      if (navigator.share) await navigator.share({ title: t?.name ?? 'スグライブ', url });
+      else await navigator.clipboard.writeText(url);
+    } catch { /* キャンセル等は無視 */ }
+  };
+  const shell = (children: React.ReactNode, opt: { title?: string; wide?: boolean; banner?: string } = {}) => (
     <div className="min-h-screen bg-slate-50">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-3xl items-center gap-2 px-4 py-3">
-          <Logo size={30} />
-          <span className="text-base font-extrabold text-brand-dark">スグライブ</span>
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white">
+        <div className={`mx-auto grid ${opt.wide ? 'max-w-6xl' : 'max-w-3xl'} grid-cols-[48px_1fr_48px] items-center px-3 py-2.5`}>
+          <Logo size={28} />
+          <h1 className="text-center text-base font-extrabold tracking-wide">{opt.title ?? 'スグライブ'}</h1>
+          {t ? (
+            <button onClick={() => void share()} aria-label="このページを共有" className="grid h-10 w-10 place-items-center justify-self-end rounded-full border border-slate-300 text-slate-700">
+              <svg aria-hidden viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 15V4M8 8l4-4 4 4M5 12v7h14v-7" /></svg>
+            </button>
+          ) : <span />}
         </div>
       </header>
-      <main className="mx-auto max-w-3xl space-y-4 px-4 py-6 pb-28">{children}</main>
-      <footer className="py-6 text-center text-xs text-slate-400">SuguLive</footer>
+      {opt.banner && (
+        <div className="bg-slate-700 text-white" role="note">
+          <p className={`mx-auto ${opt.wide ? 'max-w-6xl' : 'max-w-3xl'} px-4 py-3 text-xs leading-relaxed sm:text-sm`}><span aria-hidden className="mr-2 text-accent">📣</span>{opt.banner}</p>
+        </div>
+      )}
+      <main className={`mx-auto ${opt.wide ? 'max-w-6xl' : 'max-w-3xl'} space-y-4 px-4 py-5 pb-32`}>{children}</main>
+      <footer className="pb-28 text-center text-xs text-slate-400">SuguLive</footer>
     </div>
   );
 
@@ -139,7 +159,7 @@ export function GuestSite() {
     if (list === undefined) return shell(<p className="text-sm text-slate-500">読み込み中…</p>);
     return shell(
       <>
-        <h1 className="text-xl font-extrabold">公開中の大会</h1>
+        <h2 className="text-xl font-extrabold">公開中の大会</h2>
         {error && <p role="alert" className="notice border-red-200 bg-red-50 text-red-800">{error}</p>}
         {list.length === 0 ? (
           <p className="card text-center text-sm text-slate-500">現在公開中の大会はありません。</p>
@@ -162,12 +182,16 @@ export function GuestSite() {
     return shell(
       <section className="card py-12 text-center" aria-live="polite">
         <div className="mx-auto mb-4 w-fit opacity-90"><Logo size={72} /></div>
-        <h1 className="text-2xl font-extrabold text-brand-dark">大会準備中・公開前</h1>
+        <h2 className="text-2xl font-extrabold text-brand-dark">大会準備中・公開前</h2>
         <p className="mt-2 text-sm leading-relaxed text-slate-600">この大会のライブ速報は、まだ公開されていません。<br />公開されるとこのページに自動で表示されます。</p>
         {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
       </section>,
     );
 
+  const notices = t.settings.notices ?? [];
+  const bannerText = notices.find((n) => n.pinned && n.kind === 'info')?.title ?? '進行表ページ右上の「表示設定」から「終了済みの試合」の表示ができます。各試合カードのお気に入り機能もぜひご活用ください。';
+  const dcfg = deadlineCfg(t.settings.team_deadlines);
+  const TITLE: Record<GuestView, string> = { home: t.name, schedule: '進行表', draw: 'DRAW', list: 'MATCHES', fav: 'FAVORITES' };
   const venue = t.venues.find((v) => v.id === venueParam) ?? null;
   const setVenue = (id: string) => {
     const q = new URLSearchParams({ tournament: t.id });
@@ -187,7 +211,8 @@ export function GuestSite() {
 
   // 試合の詳細: アナリティクス + 採点票(閲覧専用)
   if (matchParam) {
-    return shell(
+    const navTo = (v: GuestView) => router.push(`/live?${new URLSearchParams({ tournament: t.id, view: v }).toString()}`);
+    return (<>{shell(
       <>
         <Link href={backHref} className="btn btn-sm">← 戻る</Link>
         {!data ? (
@@ -217,7 +242,8 @@ export function GuestSite() {
           </>
         )}
       </>,
-    );
+      { title: 'MATCH DETAIL', banner: bannerText },
+    )}<BottomNav view="list" onChange={navTo} /></>);
   }
 
   const sm = scheduleMatches(matches);
@@ -231,18 +257,21 @@ export function GuestSite() {
     <>
       {shell(
         <>
-          <section>
-            <h1 className="break-words text-2xl font-extrabold">{t.name}</h1>
+          {view === 'home' && <section>
+            <h2 className="break-words text-2xl font-extrabold">{t.name}</h2>
             <p className="mt-1 text-sm text-slate-600">{fmtDate(t.held_on)}</p>
             <div className="mt-2 flex flex-wrap gap-1.5">
               <span className="badge">{kindLabel(t.kind)}</span>
               <span className="badge">{formatLabel(t.game_format)}</span>
               <span className="badge badge-live">ライブ速報</span>
+              {t.settings.practice_mode && <span className="badge badge-draft">練習試合</span>}
             </div>
             {t.settings.self_check_in && (
               <Link href={`/checkin?tournament=${t.id}`} className="mt-2 inline-block text-sm font-bold text-brand underline">到着受付(チェックイン)はこちら</Link>
             )}
-          </section>
+          </section>}
+
+          {view === 'home' && <NoticeBoard notices={notices} entries={data?.entries ?? []} />}
 
           {view === 'home' && t.venues.length > 1 && (
             <nav aria-label="会場" className="flex flex-wrap gap-2">
@@ -288,7 +317,13 @@ export function GuestSite() {
                           </div>
                           {upcoming.map(([label, m]) => {
                             const l = lineOf(m, map);
-                            return <p key={m.id} className="mt-1 truncate text-xs text-slate-600">{label}: {l.nameA} vs {l.nameB}</p>;
+                            const end = dcfg.enabled && isTie(m, t.kind) && rubbersOf(matches, m.id).length === 0 ? prevTieEnd(m, matches) : null;
+                            return (
+                              <div key={m.id}>
+                                <p className="mt-1 truncate text-xs text-slate-600">{label}: {l.nameA} vs {l.nameB}</p>
+                                {end !== null && <DeadlineBox endMs={end} cfg={dcfg} compact />}
+                              </div>
+                            );
                           })}
                         </>
                       ) : (
@@ -317,6 +352,7 @@ export function GuestSite() {
             </section>
           )}
         </>,
+        { title: TITLE[view], wide: view === 'schedule' || view === 'draw' || view === 'list', banner: view === 'home' ? undefined : bannerText },
       )}
       {modalEl}
       <BottomNav view={view} onChange={setView} />

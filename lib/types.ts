@@ -28,6 +28,34 @@ export interface TournamentSettings {
   patterns?: SchedulePattern[];
   /** 団体戦: 1対戦あたりの試合数(オーダー枠数) 既定3 */
   team_rubbers?: number;
+  /** 練習試合モード(順位・勝ち上がりを前提にしない、自由な組合せ) */
+  practice_mode?: boolean;
+  /** リーグ・順番対戦で、同じチーム(所属)同士の対戦を避ける */
+  avoid_same_team?: boolean;
+  /** 運営からのお知らせ(ゲストのホームに表示) */
+  notices?: Notice[];
+  /** 団体戦: 連続する試合のオーダー提出・コート整列の期限 */
+  team_deadlines?: TeamDeadlines;
+}
+
+export type NoticeKind = 'info' | 'withdraw' | 'change';
+export interface Notice {
+  id: string;
+  kind: NoticeKind;
+  title: string;
+  body: string;
+  pinned?: boolean;
+  /** ISO 日時 */
+  at: string;
+}
+export interface TeamDeadlines {
+  enabled: boolean;
+  /** 前の対戦終了から、オーダー提出までの分数(既定10) */
+  order_min: number;
+  /** 前の対戦終了から、コート整列までの分数(既定15) */
+  assemble_min: number;
+  /** 期限を過ぎてイエローカードとなるまでの猶予分数(既定5) */
+  yellow_min: number;
 }
 
 export interface SchedulePattern {
@@ -94,6 +122,8 @@ export interface EntryInput {
   seed?: number | null;
   /** 種別(男/女/混合 など。同じ種別のエントリーで1つのドローを作る) */
   category?: string;
+  /** 棄権 */
+  withdrawn?: boolean;
 }
 
 export interface Entry {

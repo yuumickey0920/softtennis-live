@@ -168,7 +168,7 @@ export function buildConsolation(tid: string, main: Match[], opt: { category: st
 }
 
 /** リーグ戦(総当たり)。blocks 個のリーグに蛇行配分。節ごとにサークル法で組み合わせ。 */
-export function buildLeague(tid: string, ids: string[], opt: { category: string; drawPrefix?: string; blocks: number; gameFormat: GameFormat; finalPoints?: number }): Match[] {
+export function buildLeague(tid: string, ids: string[], opt: { category: string; drawPrefix?: string; blocks: number; gameFormat: GameFormat; finalPoints?: number; /** entryId → 所属。avoidSameTeam 時に同所属の対戦を作らない */ aff?: Record<string, string>; avoidSameTeam?: boolean }): Match[] {
   if (ids.length < 2 * opt.blocks) throw new Error('リーグを作るにはブロックごとに2組以上必要です');
   const out: Match[] = [];
   splitSheets(ids, opt.blocks).forEach((bids, b) => {
@@ -182,6 +182,7 @@ export function buildLeague(tid: string, ids: string[], opt: { category: string;
         const a = list[i];
         const bb = list[n - 1 - i];
         if (!a || !bb) continue;
+        if (opt.avoidSameTeam && sameTeam(opt.aff, a, bb)) continue;
         out.push(newMatch(tid, { category: opt.category, draw, kind: 'league', round_no: r + 1, slot: slot++, round_label: `第${r + 1}節`, entry_a: a, entry_b: bb, game_format: opt.gameFormat, final_points: opt.finalPoints ?? 7 }));
       }
       list.splice(1, 0, list.pop() as string | null);
@@ -268,3 +269,63 @@ export function diffMatches(old: Match[], next: Match[]): { updates: { id: strin
 
 /** 登録エントリーのうち、出場取り消し以外を番号順に */
 export const activeIds = (entries: Entry[]): string[] => entries.filter((e) => !e.withdrawn).map((e) => e.id);
+
+/** 同じ所属(空欄は別扱い)か */
+export function sameTeam(aff: Record<string, string> | undefined, a: string, b: string): boolean {
+  const x = (aff?.[a] ?? '').trim();
+  const y = (aff?.[b] ?? '').trim();
+  return x !== '' && x === y;
+}
+
+/**
+ * 練習試合の「順番に対戦」: rounds 回戦ぶん、未対戦の相手を優先して組む。
+ * avoidSameTeam なら同チーム同士は組まない(組めなければその組は休み)。
+ */
+export function buildPractice(tid: string, ids: string[], opt: { category: string; rounds: number; gameFormat: GameFormat; aff?: Record<string, string>; avoidSameTeam?: boolean; finalPoints?: number }): Match[] {
+  if (ids.length < 2) throw new Error('練習試合を組むには2組以上必要です');
+  const key = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+  let seed = 12345;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  const full = Math.floor(ids.length / 2) * opt.rounds;
+
+  // 全回戦ぶんを貪欲に組み、並びを変えて繰り返して「組数が多く・再戦が少ない」案を採用する
+  const attempt = (shuffle: boolean) => {
+    const met = new Set<string>();
+    const played = new Map<string, number>(ids.map((i) => [i, 0]));
+    const rounds: [string, string][][] = [];
+    let repeats = 0;
+    let total = 0;
+    for (let r = 0; r < opt.rounds; r++) {
+      const pool = ids.slice().sort((x, y) => (played.get(x) ?? 0) - (played.get(y) ?? 0) || (shuffle ? rnd() - 0.5 : ids.indexOf(x) - ids.indexOf(y)));
+      const used = new Set<string>();
+      const pairs: [string, string][] = [];
+      for (const a of pool) {
+        if (used.has(a)) continue;
+        const cand = pool.filter((b) => b !== a && !used.has(b) && !(opt.avoidSameTeam && sameTeam(opt.aff, a, b)));
+        const b = cand.find((x) => !met.has(key(a, x))) ?? cand[0];
+        if (!b) continue;
+        used.add(a);
+        used.add(b);
+        if (met.has(key(a, b))) repeats++;
+        met.add(key(a, b));
+        played.set(a, (played.get(a) ?? 0) + 1);
+        played.set(b, (played.get(b) ?? 0) + 1);
+        pairs.push([a, b]);
+      }
+      total += pairs.length;
+      rounds.push(pairs);
+    }
+    return { rounds, total, repeats };
+  };
+  let best = attempt(false);
+  for (let i = 0; i < 400 && !(best.total === full && best.repeats === 0); i++) {
+    const c = attempt(true);
+    if (c.total > best.total || (c.total === best.total && c.repeats < best.repeats)) best = c;
+  }
+  const out: Match[] = [];
+  let slot = 0;
+  best.rounds.forEach((pairs, r) => {
+    for (const [a, b] of pairs) out.push(newMatch(tid, { category: opt.category, draw: '練習試合', kind: 'league', round_no: r + 1, slot: slot++, round_label: `第${r + 1}戦`, entry_a: a, entry_b: b, game_format: opt.gameFormat, final_points: opt.finalPoints ?? 7 }));
+  });
+  return out;
+}

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Repository } from '@/lib/repository';
 import type { Entry, Match, Tournament } from '@/lib/types';
-import { applySeedSet, BYE, buildConsolation, buildFromPositions, buildLeague, buildMultiSheet, diffMatches, duplicatesIn, positionsOf, swapPositions, type DrawGroup, type Slot } from '@/lib/draw';
+import { applySeedSet, BYE, buildConsolation, buildFromPositions, buildLeague, buildMultiSheet, buildPractice, diffMatches, duplicatesIn, positionsOf, swapPositions, type DrawGroup, type Slot } from '@/lib/draw';
 import { autoAssignCourts } from '@/lib/bracket';
 import { MatchModal } from './MatchModal';
 import { DrawView } from './DrawView';
@@ -49,11 +49,27 @@ export function DrawTab({ repo, t, board, onOpenMatch, onAnalytics, onChanged }:
     void run(async () => {
       const ids = catEntries.map((e) => e.id);
       const base = { category: cat, gameFormat: t.game_format };
-      const ms = method === 'league' ? buildLeague(t.id, ids, { ...base, blocks }) : buildMultiSheet(t.id, ids, { ...base, sheets });
+      const aff = Object.fromEntries(catEntries.map((e) => [e.id, e.affiliation]));
+      const ms = method === 'league' ? buildLeague(t.id, ids, { ...base, blocks, aff, avoidSameTeam: !!t.settings.avoid_same_team }) : buildMultiSheet(t.id, ids, { ...base, sheets });
       if (old.length) await repo.deleteMatches(old.map((m) => m.id));
       await repo.addMatches(t.id, ms);
       await board.reload();
       return `「${cat || '種別なし'}」のドローを作成しました(${ms.length}試合)。`;
+    });
+  };
+
+  const [rounds, setRounds] = useState(3);
+  const practice = () => {
+    const old = board.matches.filter((m) => m.category === cat);
+    if (old.length > 0 && !window.confirm(`「${cat || '種別なし'}」の既存の試合を消して、練習試合を組み直します。よろしいですか?`)) return;
+    void run(async () => {
+      const aff = Object.fromEntries(catEntries.map((e) => [e.id, e.affiliation]));
+      const ms = buildPractice(t.id, catEntries.map((e) => e.id), { category: cat, rounds, gameFormat: t.game_format, aff, avoidSameTeam: !!t.settings.avoid_same_team });
+      if (!ms.length) throw new Error('組める対戦がありません(同チーム回避の設定をご確認ください)');
+      if (old.length) await repo.deleteMatches(old.map((m) => m.id));
+      await repo.addMatches(t.id, ms);
+      await board.reload();
+      return `練習試合を${ms.length}試合組みました。「進行表」タブでコートに割り当てられます。`;
     });
   };
 
@@ -115,6 +131,18 @@ export function DrawTab({ repo, t, board, onOpenMatch, onAnalytics, onChanged }:
               </label>
             )}
           </>
+        )}
+        {t.settings.practice_mode && cats.length > 0 && (
+          <div className="flex flex-wrap items-end gap-3 rounded-xl bg-brand-light p-3">
+            <div>
+              <p className="text-sm font-bold text-brand-dark">練習試合の組合せ(順番に対戦)</p>
+              <p className="text-xs text-slate-600">上で選んだ種別のエントリーを、未対戦の相手を優先して組みます。{t.settings.avoid_same_team ? '同チーム同士は組みません。' : '同チーム回避は「概要・設定」でON/OFFできます。'}</p>
+            </div>
+            <label className="text-sm">試合数(回戦)
+              <select className="input w-auto" value={rounds} onChange={(e) => setRounds(Number(e.target.value))}>{[1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n}</option>)}</select>
+            </label>
+            <button className="btn btn-primary" onClick={practice} disabled={busy || catEntries.length < 2}>練習試合を組む</button>
+          </div>
         )}
         {board.matches.length > 0 && <button className="btn btn-sm" onClick={() => void autoCourt()} disabled={busy}>全試合をコートへ自動割当</button>}
       </section>

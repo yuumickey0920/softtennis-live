@@ -340,6 +340,7 @@ export function createLocalRepository(): Repository {
       if (patch.players !== undefined) e.players = patch.players.map((p) => p.trim()).filter(Boolean).slice(0, 12);
       if (patch.seed !== undefined) e.seed = patch.seed;
       if (patch.category !== undefined) e.category = patch.category.trim();
+      if (patch.withdrawn !== undefined) e.withdrawn = patch.withdrawn;
       save(db);
       return clone(e);
     },

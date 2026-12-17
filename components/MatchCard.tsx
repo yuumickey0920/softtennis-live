@@ -5,8 +5,8 @@ import type { Favorites } from '@/lib/favorites';
 import type { Match } from '@/lib/types';
 
 export function StatusBadge({ m }: { m: Match }) {
-  const cls = m.status === 'live' ? 'badge-live' : m.status === 'review' ? 'badge-draft' : '';
-  return <span className={`badge ${cls}`}>{STATUS_LABEL[m.status]}</span>;
+  const tone = m.status === 'live' ? 'border-emerald-500 bg-emerald-50 text-emerald-800' : m.status === 'review' ? 'border-amber-500 bg-amber-50 text-amber-800' : 'border-brand bg-brand-light text-brand-dark';
+  return <span className={`inline-flex items-center border-l-4 px-2 py-0.5 text-xs font-extrabold ${tone}`}>{STATUS_LABEL[m.status]}</span>;
 }
 
 export function FavStar({ on, onToggle, label }: { on: boolean; onToggle(): void; label: string }) {
@@ -40,7 +40,7 @@ export function MatchCard({ m, map, fav, onOpen, compact, showCourt }: { m: Matc
         <span className="block truncate text-sm leading-tight">{name}</span>
         {!compact && affOfSide(m, side, map) && <span className="block truncate text-[11px] font-normal leading-tight text-slate-500">{affOfSide(m, side, map)}</span>}
       </span>
-      {m.status !== 'wait' && <span className="w-6 text-center text-base font-extrabold tabular-nums">{games}</span>}
+      {m.status !== 'wait' && <span className={`grid h-7 w-8 place-items-center rounded-md text-base font-extrabold tabular-nums ${win ? 'bg-pink-100 text-accent' : 'bg-slate-200/80 text-slate-800'}`}>{games}</span>}
       {active && <span className="w-9 text-center text-sm font-bold tabular-nums text-brand-dark">{label}</span>}
     </div>
   );
@@ -56,11 +56,11 @@ export function MatchCard({ m, map, fav, onOpen, compact, showCourt }: { m: Matc
         }
       }}
       aria-label={`${l.nameA} 対 ${l.nameB} の試合詳細を開く`}
-      className={`cursor-pointer rounded-xl border bg-white p-2 text-left shadow-sm hover:border-brand ${m.status === 'live' ? 'border-emerald-400' : 'border-slate-200'}`}
+      className={`cursor-pointer rounded-2xl border bg-slate-100 p-2.5 text-left hover:border-brand ${m.status === 'live' ? 'border-emerald-400' : m.status === 'done' ? 'border-transparent opacity-90' : 'border-transparent'}`}
     >
       <div className="mb-1 flex items-center gap-1.5">
         <StatusBadge m={m} />
-        {m.category && <span className="badge">{m.category}</span>}
+        {m.category && <span className="text-xs font-bold text-slate-700">・{m.category}</span>}
         <span className="min-w-0 flex-1 truncate text-[11px] text-slate-500">
           {m.draw ? `${m.draw} ` : ''}{roundTitle(m)} #{m.slot + 1}
           {showCourt && m.court_no ? ` / コート${m.court_no}` : ''}

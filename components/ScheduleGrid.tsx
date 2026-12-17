@@ -49,21 +49,21 @@ export function ScheduleGrid({ t, matches, map, fav, onOpen }: { t: Tournament; 
       {rows === 0 && loose.length === 0 ? (
         <p className="card text-center text-sm text-slate-500">表示できる試合がありません。{!showDone && '「表示設定」で終了済みを表示できます。'}</p>
       ) : mode === 'order' ? (
-        <div className="max-h-[70vh] overflow-auto rounded-xl border border-slate-200 bg-slate-50" data-testid="schedule-grid">
+        <div className="max-h-[72vh] overflow-auto rounded-2xl border border-slate-200 bg-white" data-testid="schedule-grid">
           <div className="grid min-w-max" style={{ gridTemplateColumns: `3rem repeat(${cols.length}, ${colW})` }}>
-            <div className="sticky left-0 top-0 z-20 border-b border-r border-slate-200 bg-slate-100 p-1 text-center text-[11px] font-bold text-slate-500">順</div>
+            <div className="sticky left-0 top-0 z-20 border-b border-r border-slate-700 bg-slate-800 p-1 text-center text-sm font-extrabold text-white">#</div>
             {cols.map((c) => {
               const o = oopOf(q.get(c.key) ?? []);
               return (
-                <div key={c.key} className="sticky top-0 z-10 border-b border-r border-slate-200 bg-slate-100 p-1.5 text-center">
-                  <p className="text-sm font-extrabold text-brand-dark">{c.label}</p>
-                  <p className="text-[10px] text-slate-500">{o.now ? '試合中' : o.next ? '次の試合待ち' : '空き'}</p>
+                <div key={c.key} className="sticky top-0 z-10 border-b border-r border-slate-700 bg-slate-800 p-2 text-center">
+                  <p className="text-base font-extrabold text-white">{c.label}</p>
+                  <p className="text-[10px] text-slate-300">{o.now ? '試合中' : o.next ? '次の試合待ち' : '空き'}</p>
                 </div>
               );
             })}
             {Array.from({ length: rows }, (_, r) => (
               <div key={`row-${r}`} className="contents">
-                <div className="sticky left-0 z-10 grid place-items-center border-b border-r border-slate-200 bg-slate-100 text-sm font-extrabold text-slate-600">{r + 1}</div>
+                <div className="sticky left-0 z-10 grid place-items-center border-b border-r border-slate-700 bg-slate-800 text-base font-extrabold text-white">{r + 1}</div>
                 {cols.map((c) => {
                   const m = q.get(c.key)?.[r];
                   return (
@@ -77,11 +77,11 @@ export function ScheduleGrid({ t, matches, map, fav, onOpen }: { t: Tournament; 
           </div>
         </div>
       ) : (
-        <div className="max-h-[70vh] overflow-auto rounded-xl border border-slate-200 bg-slate-50" data-testid="schedule-grid-court">
+        <div className="max-h-[72vh] overflow-auto rounded-2xl border border-slate-200 bg-white" data-testid="schedule-grid-court">
           <div className="min-w-max">
             {cols.map((c) => (
               <div key={c.key} className="flex items-stretch border-b border-slate-200">
-                <div className="sticky left-0 z-10 flex w-24 shrink-0 items-center border-r border-slate-200 bg-slate-100 p-2 text-sm font-extrabold text-brand-dark">{c.label}</div>
+                <div className="sticky left-0 z-10 flex w-24 shrink-0 items-center border-r border-slate-700 bg-slate-800 p-2 text-sm font-extrabold text-white">{c.label}</div>
                 <div className="flex gap-2 p-2">
                   {(q.get(c.key) ?? []).map((m, i) => (
                     <div key={m.id} className="w-52 shrink-0">
