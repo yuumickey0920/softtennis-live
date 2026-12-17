@@ -9,7 +9,7 @@ import { fmtDate, formatLabel, kindLabel } from '@/lib/format';
 import { lineOf, matchResultText, roundTitle, STATUS_LABEL, toEntryMap, type EntryMap } from '@/lib/matchOps';
 import { useFavorites, isFavMatch } from '@/lib/favorites';
 import { courtCols, oopOf, queues, scheduleMatches } from '@/lib/oop';
-import { isTie, rubbersOf } from '@/lib/team';
+import { formatOf, isTie, rubberLabelOf, rubberLabels, rubbersOf } from '@/lib/team';
 import { deadlineCfg, prevTieEnd } from '@/lib/deadlines';
 import { DeadlineBox } from './DeadlineBox';
 import { NoticeBoard } from './NoticeBoard';
@@ -21,6 +21,8 @@ import { DrawView } from './DrawView';
 import { MatchCard } from './MatchCard';
 import { MatchListView } from './MatchListView';
 import { MatchModal } from './MatchModal';
+import { TieModal } from './TieModal';
+import { teamNos } from './TieCards';
 import { ScheduleGrid } from './ScheduleGrid';
 
 function MatchBadge({ m }: { m: Match }) {
@@ -207,7 +209,14 @@ export function GuestSite() {
     router.push(`/live?${new URLSearchParams({ tournament: t.id, ...(venue ? { venue: venue.id } : {}), match: m.id }).toString()}`);
   };
   const modal = modalId ? matches.find((m) => m.id === modalId) : undefined;
-  const modalEl = modal ? <MatchModal t={t} m={modal} map={map} fav={fav} onClose={() => setModalId(null)} onAnalytics={goDetail} /> : null;
+  const labels = rubberLabels(formatOf(t.settings));
+  const modalEl = modal ? (
+    isTie(modal, t.kind) ? (
+      <TieModal tie={modal} all={matches} map={map} nos={teamNos(map)} labels={labels} fav={fav} onClose={() => setModalId(null)} onDetail={goDetail} />
+    ) : (
+      <MatchModal t={t} m={modal} map={map} fav={fav} onClose={() => setModalId(null)} onAnalytics={goDetail} />
+    )
+  ) : null;
 
   // 試合の詳細: アナリティクス + 採点票(閲覧専用)
   if (matchParam) {
@@ -232,7 +241,7 @@ export function GuestSite() {
               <section className="card space-y-2">
                 <h2 className="text-base font-extrabold">団体戦 各試合({detail.games_a}-{detail.games_b})</h2>
                 <div className="grid gap-2 sm:grid-cols-2">
-                  {rubbersOf(matches, detail.id).map((r) => <MatchCard key={r.id} m={r} map={map} fav={fav} onOpen={goDetail} compact />)}
+                  {rubbersOf(matches, detail.id).map((r) => <div key={r.id}><span className="mb-1 inline-block rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-extrabold">{rubberLabelOf(r, labels)}</span><MatchCard m={r} map={map} fav={fav} onOpen={goDetail} compact /></div>)}
                 </div>
               </section>
             )}
@@ -250,7 +259,7 @@ export function GuestSite() {
   const cols = courtCols(t);
   const q = queues(sm, cols, { showDone: true });
   const shown = venue ? cols.filter((c) => c.venue_id === venue.id) : cols;
-  const openModal = (m: Match) => setModalId(m.id);
+  const openModal = (m: Match) => setModalId(t.kind === 'team' ? (m.parent_id ?? m.id) : m.id);
   const favMatches = matches.filter((m) => !m.bye && !m.parent_id && isFavMatch(fav, m));
 
   return (
@@ -339,7 +348,7 @@ export function GuestSite() {
           )}
 
           {data && view === 'schedule' && <ScheduleGrid t={t} matches={matches} map={map} fav={fav} onOpen={openModal} />}
-          {data && view === 'draw' && <DrawView matches={matches} map={map} fav={fav} onOpen={openModal} />}
+          {data && view === 'draw' && <DrawView matches={matches} map={map} fav={fav} onOpen={openModal} team={t.kind === 'team'} />}
           {data && view === 'list' && <MatchListView t={t} matches={matches} entries={data.entries} map={map} fav={fav} onOpen={openModal} onDetail={goDetail} />}
           {data && view === 'fav' && (
             <section className="space-y-2" aria-label="お気に入り">

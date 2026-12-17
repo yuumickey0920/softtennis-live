@@ -6,6 +6,9 @@ import type { Entry, Match, Tournament } from '@/lib/types';
 import { applySeedSet, BYE, buildConsolation, buildFromPositions, buildLeague, buildMultiSheet, buildPractice, diffMatches, duplicatesIn, positionsOf, swapPositions, type DrawGroup, type Slot } from '@/lib/draw';
 import { autoAssignCourts } from '@/lib/bracket';
 import { MatchModal } from './MatchModal';
+import { TieModal } from './TieModal';
+import { teamNos } from './TieCards';
+import { FORMAT_PRESETS, formatOf, isTie, rubberLabels, validFormat } from '@/lib/team';
 import { DrawView } from './DrawView';
 import type { Board } from './useBoard';
 
@@ -123,13 +126,7 @@ export function DrawTab({ repo, t, board, onOpenMatch, onAnalytics, onChanged }:
               <button className="btn btn-primary" onClick={create} disabled={busy || catEntries.length < 2}>{board.matches.some((m) => m.category === cat) ? 'ドローを作り直す' : 'ドローを作成'}</button>
             </div>
             <p className="text-xs text-slate-600">エントリー番号(No)順がシード順です。枠が埋まらない場合は BYE(不戦勝)として自動で勝ち上がります。{team && ' 団体戦では各対戦のオーダーを「試合・コート」から提出します。'}</p>
-            {team && (
-              <label className="flex items-center gap-2 text-sm">1対戦の試合数(オーダー枠)
-                <select className="input w-auto" value={t.settings.team_rubbers ?? 3} onChange={(e) => void run(async () => { onChanged(await repo.updateSettings(t.id, { ...t.settings, team_rubbers: Number(e.target.value) })); })}>
-                  {[3, 5, 7].map((n) => <option key={n} value={n}>{n}試合</option>)}
-                </select>
-              </label>
-            )}
+            {team && <TeamFormatSelect t={t} onSave={(f) => void run(async () => { onChanged(await repo.updateSettings(t.id, { ...t.settings, team_format: f, team_rubbers: f.length })); })} />}
           </>
         )}
         {t.settings.practice_mode && cats.length > 0 && (
@@ -150,6 +147,7 @@ export function DrawTab({ repo, t, board, onOpenMatch, onAnalytics, onChanged }:
       {msg && <p role="status" className={`notice ${msg.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-red-200 bg-red-50 text-red-800'}`}>{msg.text}</p>}
 
       <DrawView
+        team={team}
         matches={board.matches}
         map={board.entryMap}
         fav={null}
@@ -157,7 +155,12 @@ export function DrawTab({ repo, t, board, onOpenMatch, onAnalytics, onChanged }:
         adminSlot={(g) => (g ? <DrawEditor key={g.key} repo={repo} t={t} board={board} group={g} entries={board.entries.filter((e) => !e.withdrawn && e.category === g.category)} run={run} busy={busy} /> : null)}
       />
 
-      {modal && (
+      {modal && isTie(modal, t.kind) && (
+        <TieModal tie={modal} all={board.matches} map={board.entryMap} nos={teamNos(board.entryMap)} labels={rubberLabels(formatOf(t.settings))} fav={null} onClose={() => setModalId(null)} onDetail={(m) => onAnalytics(m.id)}>
+          <button className="btn" onClick={() => onOpenMatch(modal.id)}>操作画面を開く</button>
+        </TieModal>
+      )}
+      {modal && !isTie(modal, t.kind) && (
         <MatchModal t={t} m={modal} map={board.entryMap} fav={null} onClose={() => setModalId(null)} onAnalytics={(m) => onAnalytics(m.id)}>
           <button className="btn" onClick={() => onOpenMatch(modal.id)}>操作画面を開く</button>
         </MatchModal>
@@ -287,5 +290,27 @@ function DrawEditor({ repo, t, board, group, entries, run, busy }: { repo: Repos
         <p className="mt-1 text-xs text-slate-500">1回戦で負けたペアが進む敗者戦(交流戦)の枠を作ります。</p>
       </div>
     </section>
+  );
+}
+
+/** 団体戦の試合形式(複単複 など)の選択 */
+function TeamFormatSelect({ t, onSave }: { t: Tournament; onSave(f: string): void }) {
+  const cur = formatOf(t.settings);
+  const preset = FORMAT_PRESETS.some((p) => p.key === cur);
+  const [custom, setCustom] = useState(preset ? '' : cur);
+  return (
+    <div className="flex flex-wrap items-end gap-3 text-sm">
+      <label>団体戦の試合形式(D=複 S=単)
+        <select className="input w-auto" aria-label="団体戦の試合形式" value={preset ? cur : 'custom'} onChange={(e) => e.target.value !== 'custom' && onSave(e.target.value)}>
+          {FORMAT_PRESETS.map((p) => <option key={p.key} value={p.key}>{p.label}:{rubberLabels(p.key).join(' ')}</option>)}
+          <option value="custom">自由入力</option>
+        </select>
+      </label>
+      <label>自由入力(例 DSDSD)
+        <input className="input w-32" value={custom} onChange={(e) => setCustom(e.target.value.toUpperCase().replace(/[^DS]/g, '').slice(0, 9))} aria-label="試合形式の自由入力" />
+      </label>
+      <button className="btn btn-sm" disabled={!validFormat(custom) || custom === cur} onClick={() => onSave(custom)}>この形式にする</button>
+      <span className="text-xs text-slate-600">現在: {rubberLabels(cur).join(' / ')}</span>
+    </div>
   );
 }

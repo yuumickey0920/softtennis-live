@@ -8,10 +8,12 @@ import type { EntryMap } from '@/lib/matchOps';
 import type { Match } from '@/lib/types';
 import { BracketView } from './BracketView';
 import { MatchCard } from './MatchCard';
+import { TeamLeagueTable } from './TeamLeagueTable';
 
 const KIND_LABEL = { main: 'トーナメント', consolation: 'コンソレーション', league: 'リーグ' } as const;
 
-function LeagueView({ g, map, fav, onOpen }: { g: DrawGroup; map: EntryMap; fav: Favorites | null; onOpen(m: Match): void }) {
+function LeagueView({ g, map, fav, onOpen, team, all }: { g: DrawGroup; map: EntryMap; fav: Favorites | null; onOpen(m: Match): void; team?: boolean; all: Match[] }) {
+  if (team) return <TeamLeagueTable ties={g.matches} all={all} map={map} onOpen={onOpen} />;
   const rows = leagueTable(g.matches);
   const rounds = [...new Set(g.matches.map((m) => m.round_no))].sort((a, b) => a - b);
   return (
@@ -44,7 +46,7 @@ function LeagueView({ g, map, fav, onOpen }: { g: DrawGroup; map: EntryMap; fav:
 }
 
 /** ドロー: 種別タブ・全体/ラウンド切替・複数枚切替・拡大率・2列表示 */
-export function DrawView({ matches, map, fav, onOpen, adminSlot }: { matches: Match[]; map: EntryMap; fav: Favorites | null; onOpen(m: Match): void; adminSlot?: (g: DrawGroup | null) => React.ReactNode }) {
+export function DrawView({ matches, map, fav, onOpen, adminSlot, team }: { matches: Match[]; map: EntryMap; fav: Favorites | null; onOpen(m: Match): void; team?: boolean; adminSlot?: (g: DrawGroup | null) => React.ReactNode }) {
   const groups = useMemo(() => groupDraws(matches), [matches]);
   const cats = useMemo(() => [...new Set(groups.map((g) => g.category))], [groups]);
   const [cat, setCat] = useState<string>('');
@@ -119,7 +121,7 @@ export function DrawView({ matches, map, fav, onOpen, adminSlot }: { matches: Ma
       )}
 
       {g?.kind === 'league' ? (
-        <LeagueView g={g} map={map} fav={fav} onOpen={onOpen} />
+        <LeagueView g={g} map={map} fav={fav} onOpen={onOpen} team={team} all={matches} />
       ) : (
         <div className={`grid gap-4 ${two && view === 'whole' ? 'md:grid-cols-2' : ''}`}>
           {drawsToShow.map((d) => (

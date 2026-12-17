@@ -28,6 +28,8 @@ export interface TournamentSettings {
   patterns?: SchedulePattern[];
   /** 団体戦: 1対戦あたりの試合数(オーダー枠数) 既定3 */
   team_rubbers?: number;
+  /** 団体戦の試合形式。D=ダブルス S=シングルス の並び(例: DSD=複単複)。未設定は DSD */
+  team_format?: string;
   /** 練習試合モード(順位・勝ち上がりを前提にしない、自由な組合せ) */
   practice_mode?: boolean;
   /** リーグ・順番対戦で、同じチーム(所属)同士の対戦を避ける */

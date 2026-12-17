@@ -5,7 +5,9 @@ import type { Favorites } from '@/lib/favorites';
 import type { EntryMap } from '@/lib/matchOps';
 import { courtCols, gridRowCount, oopOf, queues, scheduleMatches, unassigned } from '@/lib/oop';
 import type { Match, Tournament } from '@/lib/types';
+import { rubberLabelOf, rubberLabels, formatOf } from '@/lib/team';
 import { MatchCard } from './MatchCard';
+import { RubberCard, teamNos, toneIndexes } from './TieCards';
 
 type Mode = 'order' | 'court';
 
@@ -19,7 +21,17 @@ export function ScheduleGrid({ t, matches, map, fav, onOpen }: { t: Tournament; 
   const q = useMemo(() => queues(sm, cols, { showDone }), [sm, cols, showDone]);
   const rows = gridRowCount(q);
   const loose = useMemo(() => unassigned(sm, cols, { showDone }), [sm, cols, showDone]);
-  const colW = 'minmax(200px, 1fr)';
+  const colW = 'minmax(220px, 1fr)';
+  const team = t.kind === 'team';
+  const tones = useMemo(() => toneIndexes(matches), [matches]);
+  const nos = useMemo(() => teamNos(map), [map]);
+  const labels = rubberLabels(formatOf(t.settings));
+  const card = (m: Match) =>
+    team ? (
+      <RubberCard m={m} tie={m.parent_id ? matches.find((x) => x.id === m.parent_id) : undefined} map={map} nos={nos} tone={tones.get(m.parent_id ?? m.id) ?? 0} label={rubberLabelOf(m, labels)} fav={fav} onOpen={onOpen} compact />
+    ) : (
+      <MatchCard m={m} map={map} fav={fav} onOpen={onOpen} compact />
+    );
 
   return (
     <section className="space-y-2" aria-label="進行表">
@@ -68,7 +80,7 @@ export function ScheduleGrid({ t, matches, map, fav, onOpen }: { t: Tournament; 
                   const m = q.get(c.key)?.[r];
                   return (
                     <div key={c.key + r} className="min-h-[72px] border-b border-r border-slate-200 p-1.5">
-                      {m && <MatchCard m={m} map={map} fav={fav} onOpen={onOpen} compact />}
+                      {m && card(m)}
                     </div>
                   );
                 })}
@@ -86,7 +98,7 @@ export function ScheduleGrid({ t, matches, map, fav, onOpen }: { t: Tournament; 
                   {(q.get(c.key) ?? []).map((m, i) => (
                     <div key={m.id} className="w-52 shrink-0">
                       <p className="mb-0.5 text-[10px] font-bold text-slate-500">{i + 1}番目</p>
-                      <MatchCard m={m} map={map} fav={fav} onOpen={onOpen} compact />
+                      {card(m)}
                     </div>
                   ))}
                   {(q.get(c.key) ?? []).length === 0 && <p className="self-center px-2 text-xs text-slate-400">試合なし</p>}
@@ -101,7 +113,7 @@ export function ScheduleGrid({ t, matches, map, fav, onOpen }: { t: Tournament; 
         <details className="card">
           <summary className="cursor-pointer text-sm font-bold">コート未割当の試合({loose.length})</summary>
           <div className="mt-2 grid gap-2 sm:grid-cols-2">
-            {loose.map((m) => <MatchCard key={m.id} m={m} map={map} fav={fav} onOpen={onOpen} compact />)}
+            {loose.map((m) => <div key={m.id}>{card(m)}</div>)}
           </div>
         </details>
       )}

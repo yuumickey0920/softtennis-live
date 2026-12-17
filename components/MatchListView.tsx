@@ -5,6 +5,7 @@ import type { Favorites } from '@/lib/favorites';
 import { isFavMatch } from '@/lib/favorites';
 import { affOfSide, matchResultText, nameOfSide, roundTitle, STATUS_LABEL, type EntryMap } from '@/lib/matchOps';
 import type { Entry, Match, Tournament } from '@/lib/types';
+import { rubberLabelOf, rubberLabels, rubbersOf, formatOf } from '@/lib/team';
 import { FavStar, StatusBadge } from './MatchCard';
 
 type Status = 'all' | 'wait' | 'live' | 'done';
@@ -12,6 +13,9 @@ type Status = 'all' | 'wait' | 'live' | 'done';
 /** 試合一覧: 種別タブ・検索・フィルター・ペア/選手別の戦績アコーディオン */
 export function MatchListView({ t, matches, entries, map, fav, onOpen, onDetail }: { t: Tournament; matches: Match[]; entries: Entry[]; map: EntryMap; fav: Favorites; onOpen(m: Match): void; onDetail(m: Match): void }) {
   const team = t.kind === 'team';
+  const labels = rubberLabels(formatOf(t.settings));
+  const [members, setMembers] = useState<Entry | null>(null);
+  const noOf = useMemo(() => new Map(entries.map((e, i) => [e.id, i + 1])), [entries]);
   const base = useMemo(() => matches.filter((m) => !m.parent_id && !m.bye), [matches]);
   const cats = useMemo(() => [...new Set(base.map((m) => m.category))].sort(), [base]);
   const [cat, setCat] = useState('all');
@@ -102,6 +106,7 @@ export function MatchListView({ t, matches, entries, map, fav, onOpen, onDetail 
                 <span className="block truncate font-bold">{e.name}</span>
                 <span className="block truncate text-xs text-slate-500">{e.affiliation || '所属なし'}{e.category ? ` / ${e.category}` : ''}</span>
               </span>
+              {team && <button type="button" className="shrink-0 rounded-full border border-slate-300 px-3 py-1 text-xs font-bold" onClick={(ev) => { ev.preventDefault(); ev.stopPropagation(); setMembers(e); }}>メンバー表示</button>}
               <span className="shrink-0 text-xs text-slate-600">{ms.length}試合{done.length ? ` ${wins}勝${done.length - wins}敗` : ''}</span>
               <FavStar on={fav.entries.has(id)} onToggle={() => fav.toggleEntry(id)} label={e.name} />
             </summary>
@@ -113,6 +118,22 @@ export function MatchListView({ t, matches, entries, map, fav, onOpen, onDetail 
                 const won = m.status === 'done' && m.winner_entry_id ? m.winner_entry_id === id : null;
                 const my = mine === 'A' ? m.games_a : m.games_b;
                 const their = mine === 'A' ? m.games_b : m.games_a;
+                if (team) {
+                  const rs = rubbersOf(matches, m.id);
+                  return (
+                    <li key={m.id} className="space-y-1 p-3 text-sm" data-testid="tie-item">
+                      <div className="flex items-center justify-between text-xs text-slate-600"><span>{m.draw ? `${m.draw} ` : ''}{roundTitle(m)}</span><StatusBadge m={m} /></div>
+                      <p className="flex items-center gap-2 text-base font-extrabold"><span>vs.</span><span className="font-normal text-slate-500">{(m.entry_a === id ? m.entry_b : m.entry_a) ? noOf.get((m.entry_a === id ? m.entry_b : m.entry_a) as string) : ''}</span>{nameOfSide(m, opp, map)}</p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {m.status !== 'wait' && <span className="text-3xl font-extrabold tabular-nums text-brand-dark">{my}<span className="text-xl">-{their}</span></span>}
+                        {rs.map((r) => (
+                          <span key={r.id} className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${r.status === 'done' && r.winner_entry_id === id ? 'bg-sky-100 text-sky-800' : 'bg-slate-100 text-slate-600'}`}>{rubberLabelOf(r, labels)}</span>
+                        ))}
+                        <button className="ml-auto text-sm font-extrabold" onClick={() => onOpen(m)}>対戦を見る →</button>
+                      </div>
+                    </li>
+                  );
+                }
                 return (
                   <li key={m.id} className="space-y-1 p-3 text-sm">
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -138,6 +159,22 @@ export function MatchListView({ t, matches, entries, map, fav, onOpen, onDetail 
           </details>
         );
       })}
+      {members && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4" onClick={() => setMembers(null)}>
+          <div role="dialog" aria-modal="true" aria-label="メンバー" className="max-h-[85vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-5 shadow-xl" onClick={(ev) => ev.stopPropagation()}>
+            <div className="flex items-start justify-between gap-2">
+              <div><h3 className="text-xl font-extrabold">メンバー</h3><p className="text-sm text-slate-600">{members.name}</p></div>
+              <button className="btn btn-sm" onClick={() => setMembers(null)} aria-label="閉じる">✕</button>
+            </div>
+            {members.players.length === 0 ? <p className="mt-4 text-sm text-slate-500">メンバーは登録されていません。</p> : (
+              <table className="mt-4 w-full text-left text-sm" data-testid="members-table">
+                <thead><tr className="border-b border-slate-300 text-slate-600"><th className="py-2 pr-4 font-semibold">登録順</th><th className="py-2 font-semibold">選手名</th></tr></thead>
+                <tbody>{members.players.map((p, i) => <tr key={i} className="border-b border-slate-200"><td className="py-2.5 pr-4">{i + 1}</td><td className="py-2.5">{p}</td></tr>)}</tbody>
+              </table>
+            )}
+          </div>
+        </div>
+      )}
     </section>
   );
 }

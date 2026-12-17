@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Repository } from '@/lib/repository';
 import type { Orders, Tournament } from '@/lib/types';
-import { applyOrders, DEFAULT_RUBBERS, rubbersOf } from '@/lib/team';
+import { applyOrders, formatOf, isSingles, rubberLabelOf, rubberLabels, rubbersOf } from '@/lib/team';
 import { tieScore } from '@/lib/flow';
 import { lineOf, roundTitle, STATUS_LABEL } from '@/lib/matchOps';
 import { deadlineCfg, prevTieEnd } from '@/lib/deadlines';
@@ -13,7 +13,8 @@ import type { Board } from './useBoard';
 /** 団体戦の対戦: オーダー提出 → 個別試合の生成 → 勝敗の自動集計 */
 export function TieConsole({ repo, t, board, tieId, onBack, onOpenMatch, onSingle }: { repo: Repository; t: Tournament; board: Board; tieId: string; onBack(): void; onOpenMatch(id: string): void; onSingle(): void }) {
   const tie = board.matches.find((m) => m.id === tieId);
-  const n = t.settings.team_rubbers ?? DEFAULT_RUBBERS;
+  const labels = rubberLabels(formatOf(t.settings));
+  const n = labels.length;
   const rubbers = useMemo(() => (tie ? rubbersOf(board.matches, tie.id) : []), [board.matches, tie]);
   const count = rubbers.length || n;
   const blank = (): Orders => ({ A: Array.from({ length: count }, () => ['', '']), B: Array.from({ length: count }, () => ['', '']) });
@@ -56,7 +57,7 @@ export function TieConsole({ repo, t, board, tieId, onBack, onOpenMatch, onSingl
     if (!tie.entry_a || !tie.entry_b) return setErr('対戦相手のチームが決まっていません');
     setBusy(true);
     try {
-      const r = applyOrders(board.matches, tie, orders, board.entryMap);
+      const r = applyOrders(board.matches, tie, orders, board.entryMap, labels);
       if (r.error) throw new Error(r.error);
       if (r.adds.length) await repo.addMatches(t.id, r.adds);
       for (const u of r.updates) await repo.updateMatch(u.id, u.patch);
@@ -74,10 +75,10 @@ export function TieConsole({ repo, t, board, tieId, onBack, onOpenMatch, onSingl
       <p className={`text-sm font-extrabold ${side === 'A' ? 'text-brand' : 'text-accent'}`}>{side} {name}</p>
       {orders[side].map((pair, i) => (
         <div key={i} className="flex items-center gap-1.5">
-          <span className="w-12 shrink-0 text-xs font-bold text-slate-500">第{i + 1}試合</span>
-          {[0, 1].map((j) => (
+          <span className="w-12 shrink-0 text-xs font-bold text-slate-500">{labels[i] ?? `第${i + 1}試合`}</span>
+          {(isSingles(labels[i]) ? [0] : [0, 1]).map((j) => (
             <span key={j} className="flex-1">
-              <input className="input !min-h-[38px] w-full text-sm" list={`mem-${side}`} value={pair[j] ?? ''} onChange={(e) => setName(side, i, j, e.target.value)} placeholder={`選手${j + 1}`} aria-label={`${side}チーム 第${i + 1}試合 選手${j + 1}`} disabled={locked} />
+              <input className="input !min-h-[38px] w-full text-sm" list={`mem-${side}`} value={pair[j] ?? ''} onChange={(e) => setName(side, i, j, e.target.value)} placeholder={isSingles(labels[i]) ? '選手' : `選手${j + 1}`} aria-label={`${side}チーム ${labels[i] ?? `第${i + 1}試合`} 選手${j + 1}`} disabled={locked} />
             </span>
           ))}
         </div>
@@ -126,7 +127,7 @@ export function TieConsole({ repo, t, board, tieId, onBack, onOpenMatch, onSingl
               return (
                 <li key={r.id} className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 p-2 text-sm">
                   <span className="badge">{STATUS_LABEL[r.status]}</span>
-                  <span className="text-xs font-bold text-slate-500">第{r.rubber_no}試合</span>
+                  <span className="text-xs font-bold text-slate-500">{rubberLabelOf(r, labels)}</span>
                   <span className="min-w-0 flex-1 truncate">{rl.nameA} vs {rl.nameB}</span>
                   {r.status !== 'wait' && <span className="font-extrabold tabular-nums">{rl.gamesA}-{rl.gamesB}</span>}
                   <button className="btn btn-primary btn-sm" onClick={() => onOpenMatch(r.id)}>開く</button>
