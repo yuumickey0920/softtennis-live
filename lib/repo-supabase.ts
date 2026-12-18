@@ -19,6 +19,8 @@ function sb(): SupabaseClient {
 
 export const getSupabase = (): SupabaseClient => sb();
 
+const CODE_ERR: Record<string, string> = { bad: '大会コードが違います', locked: '失敗が続いたため10分間ロックされています', closed: 'この大会は現在スコア入力を受け付けていません', nomatch: '試合が見つかりません' };
+
 /** Supabase のエラーを日本語メッセージの Error に */
 function fail(e: { message?: string; code?: string } | null | undefined, fallback = '通信に失敗しました'): never {
   const m = e?.message ?? '';
@@ -309,6 +311,20 @@ export function createSupabaseRepository(): Repository {
         out.push(...(r.data as Match[]));
       }
       return out.map(toMatch).sort((a, b) => a.round_no - b.round_no || a.slot - b.slot);
+    },
+
+    async verifyScoreCode(tid, code) {
+      const r = await sb().rpc('guest_check_code', { tid, code });
+      if (r.error) fail(r.error, '通信に失敗しました');
+      const d = r.data as { ok: boolean; error?: string };
+      if (!d?.ok) throw new Error(CODE_ERR[d?.error ?? ''] ?? '確認に失敗しました');
+    },
+
+    async guestUpdateMatch(tid, code, id, patch: MatchPatch) {
+      const r = await sb().rpc('guest_update_match', { tid, code, mid: id, patch });
+      if (r.error) fail(r.error, '試合の保存に失敗しました');
+      const d = r.data as { ok: boolean; error?: string };
+      if (!d?.ok) throw new Error(CODE_ERR[d?.error ?? ''] ?? '試合の保存に失敗しました');
     },
 
     async updateMatch(id, patch: MatchPatch) {

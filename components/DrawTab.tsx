@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Repository } from '@/lib/repository';
 import type { Entry, Match, Tournament } from '@/lib/types';
 import { applySeedSet, BYE, buildConsolation, buildFromPositions, buildLeague, buildMultiSheet, buildPractice, diffMatches, duplicatesIn, positionsOf, swapPositions, type DrawGroup, type Slot } from '@/lib/draw';
@@ -10,6 +10,11 @@ import { TieModal } from './TieModal';
 import { teamNos } from './TieCards';
 import { FORMAT_PRESETS, formatOf, isTie, rubberLabels, validFormat } from '@/lib/team';
 import { DrawView } from './DrawView';
+import { DaysPanel } from './DaysPanel';
+import { FinalsPanel } from './FinalsPanel';
+import { LeagueEditor } from './LeagueEditor';
+import { applyFinalsPositions, finalsGroup, finalsStarted } from '@/lib/finalsOps';
+import { resolveFinals } from '@/lib/finals';
 import type { Board } from './useBoard';
 
 type Method = 'tournament' | 'league';
@@ -45,6 +50,39 @@ export function DrawTab({ repo, t, board, onOpenMatch, onAnalytics, onChanged }:
     }
   };
 
+  /** この種別の決勝トーナメント連動設定を外す(ドローを作り直したとき) */
+  const dropFinals = async () => {
+    const cur = t.settings.finals ?? [];
+    if (cur.some((l) => l.category === cat)) onChanged(await repo.updateSettings(t.id, { ...t.settings, finals: cur.filter((l) => l.category !== cat) }));
+  };
+
+  // 予選リーグが全て終わったら、順位に応じて決勝トーナメントの枠を自動で埋める
+  const applying = useRef(false);
+  useEffect(() => {
+    if (applying.current) return;
+    const link = (t.settings.finals ?? []).find((l) => {
+      if (finalsGroup(board.matches, l).length === 0) return false;
+      const st = resolveFinals(l, board.matches);
+      return st.complete && st.signature !== l.applied && !finalsStarted(board.matches, l);
+    });
+    if (!link) return;
+    applying.current = true;
+    void (async () => {
+      try {
+        const st = resolveFinals(link, board.matches);
+        await applyFinalsPositions(repo, t, board.matches, link, st.positions);
+        const upd = await repo.updateSettings(t.id, { ...t.settings, finals: (t.settings.finals ?? []).map((l) => (l.category === link.category ? { ...l, applied: st.signature } : l)) });
+        onChanged(upd);
+        await board.reload();
+        setMsg({ ok: true, text: `「${link.category || '種別なし'}」: リーグの順位を決勝トーナメントへ自動反映しました。` });
+      } catch (e) {
+        setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) });
+      } finally {
+        applying.current = false;
+      }
+    })();
+  }, [board.matches, t.settings.finals]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const create = () => {
     const old = board.matches.filter((m) => m.category === cat);
     const started = old.some((m) => m.status !== 'wait' && !m.bye);
@@ -56,6 +94,7 @@ export function DrawTab({ repo, t, board, onOpenMatch, onAnalytics, onChanged }:
       const ms = method === 'league' ? buildLeague(t.id, ids, { ...base, blocks, aff, avoidSameTeam: !!t.settings.avoid_same_team }) : buildMultiSheet(t.id, ids, { ...base, sheets });
       if (old.length) await repo.deleteMatches(old.map((m) => m.id));
       await repo.addMatches(t.id, ms);
+      await dropFinals();
       await board.reload();
       return `「${cat || '種別なし'}」のドローを作成しました(${ms.length}試合)。`;
     });
@@ -71,6 +110,7 @@ export function DrawTab({ repo, t, board, onOpenMatch, onAnalytics, onChanged }:
       if (!ms.length) throw new Error('組める対戦がありません(同チーム回避の設定をご確認ください)');
       if (old.length) await repo.deleteMatches(old.map((m) => m.id));
       await repo.addMatches(t.id, ms);
+      await dropFinals();
       await board.reload();
       return `練習試合を${ms.length}試合組みました。「進行表」タブでコートに割り当てられます。`;
     });
@@ -143,6 +183,14 @@ export function DrawTab({ repo, t, board, onOpenMatch, onAnalytics, onChanged }:
         )}
         {board.matches.length > 0 && <button className="btn btn-sm" onClick={() => void autoCourt()} disabled={busy}>全試合をコートへ自動割当</button>}
       </section>
+
+      {cats.length > 0 && cat && board.matches.some((m) => m.category === cat) && (
+        <>
+          <FinalsPanel repo={repo} t={t} matches={board.matches} cat={cat} run={run} busy={busy} onChanged={onChanged} reload={board.reload} />
+          <LeagueEditor repo={repo} t={t} matches={board.matches} entries={board.entries.filter((e) => !e.withdrawn && e.category === cat)} cat={cat} run={run} busy={busy} reload={board.reload} />
+          <DaysPanel repo={repo} t={t} board={board} cat={cat} onChanged={onChanged} />
+        </>
+      )}
 
       {msg && <p role="status" className={`notice ${msg.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-red-200 bg-red-50 text-red-800'}`}>{msg.text}</p>}
 

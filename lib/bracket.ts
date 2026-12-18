@@ -123,13 +123,17 @@ export function autoAssignCourts(matches: Match[], venues: { id: string; courts:
   const slots = venues.flatMap((v) => Array.from({ length: v.courts }, (_, i) => ({ venue_id: v.id, court_no: i + 1 })));
   const out: Record<string, { venue_id: string; court_no: number; order_no: number }> = {};
   if (slots.length === 0) return out;
-  const counters = slots.map(() => 0);
-  const list = [...matches].filter((m) => m.status !== 'done').sort((a, b) => a.round_no - b.round_no || a.slot - b.slot);
-  list.forEach((m, i) => {
-    const k = i % slots.length;
-    counters[k] += 1;
-    out[m.id] = { ...slots[k], order_no: counters[k] };
-  });
+  // 複数日開催: 日ごとに最初のコートから順に割り当て、試合順も日ごとに採番し直す
+  const days = [...new Set(matches.map((m) => m.day_no ?? 1))].sort((a, b) => a - b);
+  for (const day of days) {
+    const counters = slots.map(() => 0);
+    const list = matches.filter((m) => (m.day_no ?? 1) === day && m.status !== 'done').sort((a, b) => a.round_no - b.round_no || a.slot - b.slot);
+    list.forEach((m, i) => {
+      const k = i % slots.length;
+      counters[k] += 1;
+      out[m.id] = { ...slots[k], order_no: counters[k] };
+    });
+  }
   return out;
 }
 

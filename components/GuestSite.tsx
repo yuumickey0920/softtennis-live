@@ -14,6 +14,7 @@ import { deadlineCfg, prevTieEnd } from '@/lib/deadlines';
 import { DeadlineBox } from './DeadlineBox';
 import { NoticeBoard } from './NoticeBoard';
 import { PlatformBanner } from './PlatformBanner';
+import { GuestScorer } from './GuestScorer';
 import { Logo } from './Logo';
 import { Scoresheet } from './Scoresheet';
 import { AnalyticsView } from './AnalyticsView';
@@ -70,6 +71,7 @@ export function GuestSite() {
   };
   const [view, setViewState] = useState<GuestView>((['home', 'schedule', 'draw', 'list', 'fav'] as const).find((x) => x === sp.get('view')) ?? 'home');
   const [modalId, setModalId] = useState<string | null>(null);
+  const [scoring, setScoring] = useState(false);
   const fav = useFavorites(tid);
   const [t, setT] = useState<Tournament | null | undefined>(undefined);
   const [list, setList] = useState<Tournament[] | undefined>(undefined);
@@ -279,6 +281,7 @@ export function GuestSite() {
             {t.settings.self_check_in && (
               <Link href={`/checkin?tournament=${t.id}`} className="mt-2 inline-block text-sm font-bold text-brand underline">到着受付(チェックイン)はこちら</Link>
             )}
+            <div className="mt-2"><button className="btn btn-sm" onClick={() => setScoring(true)}>スコア入力(大会コード)</button></div>
           </section>}
 
           {view === 'home' && <PlatformBanner />}
@@ -366,6 +369,7 @@ export function GuestSite() {
         { title: TITLE[view], wide: view === 'schedule' || view === 'draw' || view === 'list', banner: view === 'home' ? undefined : bannerText },
       )}
       {modalEl}
+      {scoring && <GuestScorer t={t} onClose={() => setScoring(false)} />}
       <BottomNav view={view} onChange={setView} />
     </>
   );

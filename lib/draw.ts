@@ -168,11 +168,18 @@ export function buildConsolation(tid: string, main: Match[], opt: { category: st
 }
 
 /** リーグ戦(総当たり)。blocks 個のリーグに蛇行配分。節ごとにサークル法で組み合わせ。 */
-export function buildLeague(tid: string, ids: string[], opt: { category: string; drawPrefix?: string; blocks: number; gameFormat: GameFormat; finalPoints?: number; /** entryId → 所属。avoidSameTeam 時に同所属の対戦を作らない */ aff?: Record<string, string>; avoidSameTeam?: boolean }): Match[] {
+export interface LeagueOpt { category: string; drawPrefix?: string; gameFormat: GameFormat; finalPoints?: number; /** entryId → 所属。avoidSameTeam 時に同所属の対戦を作らない */ aff?: Record<string, string>; avoidSameTeam?: boolean }
+export function buildLeague(tid: string, ids: string[], opt: LeagueOpt & { blocks: number }): Match[] {
   if (ids.length < 2 * opt.blocks) throw new Error('リーグを作るにはブロックごとに2組以上必要です');
+  return buildLeagueBlocks(tid, splitSheets(ids, opt.blocks), opt);
+}
+
+/** ブロックの割り振り(各ブロックのエントリーID)を指定してリーグ戦を作る */
+export function buildLeagueBlocks(tid: string, blocks: string[][], opt: LeagueOpt): Match[] {
+  if (blocks.some((b) => b.length < 2)) throw new Error('どのブロックも2組以上にしてください');
   const out: Match[] = [];
-  splitSheets(ids, opt.blocks).forEach((bids, b) => {
-    const draw = `${opt.drawPrefix ?? 'リーグ'}${opt.blocks > 1 ? String.fromCharCode(65 + b) : ''}`;
+  blocks.forEach((bids, b) => {
+    const draw = leagueDrawName(opt.drawPrefix, blocks.length, b);
     const list: (string | null)[] = bids.slice();
     if (list.length % 2) list.push(null);
     const n = list.length;
@@ -189,6 +196,19 @@ export function buildLeague(tid: string, ids: string[], opt: { category: string;
     }
   });
   return out;
+}
+
+export const leagueDrawName = (prefix: string | undefined, blocks: number, b: number): string => `${prefix ?? 'リーグ'}${blocks > 1 ? String.fromCharCode(65 + b) : ''}`;
+
+/** 既存のリーグ(ドロー名ごとの試合)から、ブロックごとの参加エントリーID(登場順)を取り出す */
+export function leagueBlocksOf(groups: DrawGroup[]): { draw: string; ids: string[] }[] {
+  return groups
+    .filter((g) => g.kind === 'league')
+    .map((g) => {
+      const ids: string[] = [];
+      [...g.matches].sort((a, b) => a.round_no - b.round_no || a.slot - b.slot).forEach((m) => [m.entry_a, m.entry_b].forEach((x) => x && !ids.includes(x) && ids.push(x)));
+      return { draw: g.draw, ids };
+    });
 }
 
 export interface LeagueRow {

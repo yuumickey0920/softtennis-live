@@ -12,7 +12,11 @@ import { RubberCard, teamNos, toneIndexes } from './TieCards';
 type Mode = 'order' | 'court';
 
 /** 進行表: 横=コート / 縦=進行順。ヘッダー行と左端の順番列は sticky。上下左右スクロール。 */
-export function ScheduleGrid({ t, matches, map, fav, onOpen }: { t: Tournament; matches: Match[]; map: EntryMap; fav: Favorites | null; onOpen(m: Match): void }) {
+export function ScheduleGrid({ t, matches: allMatches, map, fav, onOpen }: { t: Tournament; matches: Match[]; map: EntryMap; fav: Favorites | null; onOpen(m: Match): void }) {
+  const dayList = useMemo(() => [...new Set(allMatches.map((m) => m.day_no ?? 1))].sort((a, b) => a - b), [allMatches]);
+  const [day, setDay] = useState(0);
+  const curDay = dayList.includes(day) ? day : dayList[0] ?? 1;
+  const matches = useMemo(() => (dayList.length > 1 ? allMatches.filter((m) => (m.day_no ?? 1) === curDay) : allMatches), [allMatches, dayList, curDay]);
   const [showDone, setShowDone] = useState(false);
   const [mode, setMode] = useState<Mode>('order');
   const [menu, setMenu] = useState(false);
@@ -56,6 +60,13 @@ export function ScheduleGrid({ t, matches, map, fav, onOpen }: { t: Tournament; 
           </div>
         )}
       </div>
+      {dayList.length > 1 && (
+        <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="開催日">
+          {dayList.map((d) => (
+            <button key={d} role="tab" aria-selected={curDay === d} onClick={() => setDay(d)} className={`min-h-[36px] rounded-full border px-4 text-sm font-bold ${curDay === d ? 'border-brand bg-brand text-white' : 'border-slate-300 bg-white text-slate-700'}`}>{d}日目</button>
+          ))}
+        </div>
+      )}
       <p className="text-xs text-slate-500">{showDone ? '終了済みも表示中' : '進行中・待機中を優先表示(終了済みは非表示)'}・{mode === 'order' ? '試合順(横=コート、縦=進行順)' : 'コート順(コートごとに横へ並べて表示)'}</p>
 
       {rows === 0 && loose.length === 0 ? (

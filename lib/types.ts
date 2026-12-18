@@ -38,6 +38,29 @@ export interface TournamentSettings {
   notices?: Notice[];
   /** 団体戦: 連続する試合のオーダー提出・コート整列の期限 */
   team_deadlines?: TeamDeadlines;
+  /** 予選リーグ→決勝トーナメントの連動設定 */
+  finals?: FinalsLink[];
+  /** 開催日数(複数日開催) 既定1 */
+  days?: number;
+}
+
+/** 決勝トーナメントの1枠の出どころ(block=0始まりのブロック番号, rank=1始まりの順位) */
+export interface FinalSlot {
+  block: number;
+  rank: number;
+}
+/** 予選リーグ(各ブロック上位N組)から決勝トーナメントへつなぐ設定 */
+export interface FinalsLink {
+  category: string;
+  /** 決勝トーナメントのドロー名 */
+  draw: string;
+  per_block: number;
+  /** 予選リーグのドロー名(ブロック順) */
+  blocks: string[];
+  /** 決勝トーナメントの枠ごとの出どころ('BYE' は不戦勝枠) */
+  slots: (FinalSlot | 'BYE')[];
+  /** 最後に反映したときの進出者の署名(同じ結果なら再反映しない) */
+  applied?: string;
 }
 
 export type NoticeKind = 'info' | 'withdraw' | 'change';

@@ -49,6 +49,10 @@ export interface Repository {
   /** 大会の試合を丸ごと入れ替える(対戦表の作成・作り直し) */
   replaceMatches(tid: string, matches: Match[]): Promise<Match[]>;
   updateMatch(id: string, patch: MatchPatch): Promise<Match>;
+  /** 大会コードの確認(ゲストのスコア入力用)。違えば Error */
+  verifyScoreCode(tid: string, code: string): Promise<void>;
+  /** 大会コードを添えた試合更新(ゲストのスコア入力用) */
+  guestUpdateMatch(tid: string, code: string, id: string, patch: MatchPatch): Promise<void>;
   /** 試合を追加(ドロー作成・団体戦の個別試合) */
   addMatches(tid: string, matches: Match[]): Promise<Match[]>;
   deleteMatches(ids: string[]): Promise<void>;
@@ -100,4 +104,20 @@ let loc: Repository | null = null;
 export function getRepository(): Repository {
   if (supabaseConfigured && !demoMode()) return (supa ??= createSupabaseRepository());
   return (loc ??= createLocalRepository());
+}
+
+/** ゲストのスコア入力用: 試合の保存を大会コード付きの更新に差し替えた Repository */
+export function scorerRepo(base: Repository, tid: string, code: string): Repository {
+  return new Proxy(base, {
+    get(target, prop, recv) {
+      if (prop === 'updateMatch') return async (id: string, patch: MatchPatch) => {
+        await target.guestUpdateMatch(tid, code, id, patch);
+        return undefined as unknown as Match;
+      };
+      if (prop === 'listSubmissions') return () => Promise.resolve([]);
+      if (prop === 'listUmpires') return (t: string) => target.listUmpires(t).catch(() => []);
+      const v = Reflect.get(target, prop, recv);
+      return typeof v === 'function' ? v.bind(target) : v;
+    },
+  });
 }

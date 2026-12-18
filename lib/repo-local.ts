@@ -410,6 +410,20 @@ export function createLocalRepository(): Repository {
       return clone(matches);
     },
 
+    async verifyScoreCode(tid, code) {
+      const db = load();
+      if ((db.passcodes[tid] ?? DEFAULT_PASSCODE) !== code) throw new Error('大会コードが違います');
+    },
+
+    async guestUpdateMatch(tid, code, id, patch: MatchPatch) {
+      const db = load();
+      if ((db.passcodes[tid] ?? DEFAULT_PASSCODE) !== code) throw new Error('大会コードが違います');
+      const m = db.matches.find((x) => x.id === id && x.tournament_id === tid);
+      if (!m) throw new Error('試合が見つかりません');
+      Object.assign(m, clone(patch));
+      save(db);
+    },
+
     async updateMatch(id, patch: MatchPatch) {
       const db = load();
       const m = db.matches.find((x) => x.id === id);
