@@ -224,7 +224,9 @@ function DrawEditor({ repo, t, board, group, entries, run, busy }: { repo: Repos
   const [a, setA] = useState(-1);
   const [b, setB] = useState(-1);
   const [seed, setSeed] = useState({ group: 0, seed: '', r1a: '', r1b: '', mirror: false });
-  useEffect(() => setPos(original), [original]);
+  const origSig = JSON.stringify(original);
+  // 試合データの自動更新で編集中の内容が戻らないよう、枠の中身が変わったときだけ初期化する
+  useEffect(() => setPos(JSON.parse(origSig) as Slot[]), [origSig]);
 
   const hasFeeder = group.matches.some((m) => board.matches.some((x) => x.next_id === m.id || x.loser_next_id === m.id));
   const started = group.matches.some((m) => m.status !== 'wait' && !m.bye);

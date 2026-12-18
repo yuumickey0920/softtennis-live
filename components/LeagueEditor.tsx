@@ -12,9 +12,11 @@ export function LeagueEditor({ repo, t, matches, entries, cat, run, busy, reload
 }) {
   const catMatches = useMemo(() => matches.filter((m) => m.category === cat), [matches, cat]);
   const orig = useMemo(() => leagueBlocksOf(groupDraws(catMatches)), [catMatches]);
+  const origSig = JSON.stringify(orig.map((b) => b.ids));
   const [blocks, setBlocks] = useState<string[][]>(orig.map((b) => b.ids));
   const [sel, setSel] = useState<{ b: number; i: number } | null>(null);
-  useEffect(() => setBlocks(orig.map((b) => b.ids)), [orig]);
+  // 試合データの自動更新で編集中の内容が戻らないよう、組合せの中身が変わったときだけ初期化する
+  useEffect(() => setBlocks(JSON.parse(origSig) as string[][]), [origSig]);
   if (orig.length === 0) return null;
 
   const leagueMs = catMatches.filter((m) => m.kind === 'league');
