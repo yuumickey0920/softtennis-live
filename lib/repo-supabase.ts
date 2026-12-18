@@ -17,6 +17,8 @@ function sb(): SupabaseClient {
   return client;
 }
 
+export const getSupabase = (): SupabaseClient => sb();
+
 /** Supabase のエラーを日本語メッセージの Error に */
 function fail(e: { message?: string; code?: string } | null | undefined, fallback = '通信に失敗しました'): never {
   const m = e?.message ?? '';

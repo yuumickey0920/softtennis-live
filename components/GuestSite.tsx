@@ -13,6 +13,7 @@ import { formatOf, isTie, rubberLabelOf, rubberLabels, rubbersOf } from '@/lib/t
 import { deadlineCfg, prevTieEnd } from '@/lib/deadlines';
 import { DeadlineBox } from './DeadlineBox';
 import { NoticeBoard } from './NoticeBoard';
+import { PlatformBanner } from './PlatformBanner';
 import { Logo } from './Logo';
 import { Scoresheet } from './Scoresheet';
 import { AnalyticsView } from './AnalyticsView';
@@ -280,6 +281,7 @@ export function GuestSite() {
             )}
           </section>}
 
+          {view === 'home' && <PlatformBanner />}
           {view === 'home' && <NoticeBoard notices={notices} entries={data?.entries ?? []} />}
 
           {view === 'home' && t.venues.length > 1 && (

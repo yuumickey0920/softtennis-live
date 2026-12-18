@@ -5,6 +5,8 @@ import { useAuth } from '../providers';
 import { AuthPanel } from '@/components/AuthPanel';
 import { BackendBadge } from '@/components/BackendBadge';
 import { Logo } from '@/components/Logo';
+import { PlatformBanner } from '@/components/PlatformBanner';
+import { fetchAccountSuspended } from '@/lib/operator';
 import { TournamentForm } from '@/components/TournamentForm';
 import { TournamentList } from '@/components/TournamentList';
 import type { Tournament } from '@/lib/types';
@@ -16,6 +18,10 @@ export default function AdminPage() {
   const [creating, setCreating] = useState(false);
   const [err, setErr] = useState('');
   const [ready, setReady] = useState(false);
+  const [suspended, setSuspended] = useState(false);
+  useEffect(() => {
+    if (session && !session.demo) void fetchAccountSuspended().then(setSuspended).catch(() => undefined);
+  }, [session]);
 
   const orgId = session?.org_id;
   const reload = useCallback(async () => {
@@ -57,6 +63,12 @@ export default function AdminPage() {
 
       <main className="mx-auto max-w-3xl space-y-4 px-4 py-6">
         <div className="sm:hidden"><BackendBadge /></div>
+        <PlatformBanner />
+        {suspended && (
+          <div className="rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800" data-testid="suspended-notice">
+            このアカウントは運営者により一時停止されています。大会の編集・公開はできません。詳しくは運営者へお問い合わせください。
+          </div>
+        )}
         {repo.kind === 'local' && (
           <p className="notice border-amber-200 bg-amber-50 text-amber-900">
             ブラウザ内モードで動作中です。データはこの端末のブラウザにのみ保存され、別端末とは共有されません。別端末へリアルタイムに共有するには外部DB(Supabase)連携が必要です。
