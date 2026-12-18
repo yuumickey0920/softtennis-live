@@ -25,6 +25,8 @@ export interface Layout {
   nodes: LNode[];
   /** 折れ線の点列 */
   lines: [number, number][][];
+  /** lines と同じ並び。その試合の勝者が次の試合へ進んだ線(赤線で辿る) */
+  winLines: boolean[];
   width: number;
   height: number;
   rounds: number;
@@ -49,7 +51,7 @@ export function layoutBracket(draw: Match[], opt: LayoutOpt): Layout {
   const headers: { x: number; label: string }[] = [];
   const colW = cardW + gapX;
 
-  if (rounds === 0) return { nodes, lines: [], width: 0, height: 0, rounds, cardW, cardH, headers };
+  if (rounds === 0) return { nodes, lines: [], winLines: [], width: 0, height: 0, rounds, cardW, cardH, headers };
 
   if (opt.mode === 'whole') {
     const n1 = count(1) || 1;
@@ -81,8 +83,8 @@ export function layoutBracket(draw: Match[], opt: LayoutOpt): Layout {
       const r = col < rounds ? col + 1 : 2 * rounds - 1 - col;
       headers.push({ x: col * colW, label: r === rounds ? labelOf(r) : labelOf(r) });
     }
-    const lines = buildLines(nodes, pos, cardW);
-    return { nodes, lines, width: cols * colW - gapX, height: (n1 / 2) * slotH + 0 || slotH, rounds, cardW, cardH, headers };
+    const { lines, winLines } = buildLines(nodes, pos, cardW);
+    return { nodes, lines, winLines, width: cols * colW - gapX, height: (n1 / 2) * slotH + 0 || slotH, rounds, cardW, cardH, headers };
   }
 
   const s = Math.min(Math.max(1, opt.startRound ?? 1), rounds);
@@ -96,11 +98,13 @@ export function layoutBracket(draw: Match[], opt: LayoutOpt): Layout {
   }
   for (let r = s; r <= rounds; r++) headers.push({ x: (r - s) * colW, label: labelOf(r) });
   const cs = Math.max(1, count(s));
-  return { nodes, lines: buildLines(nodes, pos, cardW), width: (rounds - s + 1) * colW - gapX, height: cs * slotH, rounds, cardW, cardH, headers };
+  const bl = buildLines(nodes, pos, cardW);
+  return { nodes, lines: bl.lines, winLines: bl.winLines, width: (rounds - s + 1) * colW - gapX, height: cs * slotH, rounds, cardW, cardH, headers };
 }
 
-function buildLines(nodes: LNode[], pos: Map<string, LNode>, cardW: number): [number, number][][] {
+function buildLines(nodes: LNode[], pos: Map<string, LNode>, cardW: number): { lines: [number, number][][]; winLines: boolean[] } {
   const lines: [number, number][][] = [];
+  const winLines: boolean[] = [];
   for (const n of nodes) {
     const nxt = pos.get(`${n.m.round_no + 1}:${Math.floor(n.m.slot / 2)}`);
     if (!nxt) continue;
@@ -109,8 +113,9 @@ function buildLines(nodes: LNode[], pos: Map<string, LNode>, cardW: number): [nu
     const toX = n.side === 'R' ? nxt.x + cardW : nxt.x;
     const midX = (fromX + toX) / 2;
     lines.push([[fromX, n.y], [midX, n.y], [midX, nxt.y], [toX, nxt.y]]);
+    winLines.push(n.m.status === 'done' && !!n.m.winner_entry_id);
   }
-  return lines;
+  return { lines, winLines };
 }
 
 /** ラウンド表示で選べる開始ラウンド */

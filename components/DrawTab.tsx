@@ -226,6 +226,29 @@ function DrawEditor({ repo, t, board, group, entries, run, busy }: { repo: Repos
       {!locked && (
         <>
           <p className="text-xs text-slate-600">枠番号は 左上→左下→右上→右下 の順(上から下へ連番)です。プルダウンで変更し、最後に「配置を反映」を押します。</p>
+          <div className="space-y-1.5 rounded-xl bg-slate-50 p-2">
+            <p className="text-xs font-bold text-slate-700">枠をタップして入れ替え(1つ目をタップ → 入れ替えたい2つ目をタップ)</p>
+            <div className="grid max-h-60 gap-1 overflow-y-auto sm:grid-cols-2" role="group" aria-label="枠の入れ替え">
+              {pos.map((x, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  aria-pressed={a === i}
+                  data-testid="slot-chip"
+                  onClick={() => {
+                    if (a < 0) return setA(i);
+                    if (a === i) return setA(-1);
+                    setPos(swapPositions(pos, a, i));
+                    setA(-1);
+                  }}
+                  className={`flex min-h-[38px] items-center gap-2 rounded-lg border px-2 text-left text-xs ${a === i ? 'border-accent bg-red-50 font-extrabold text-red-700' : x === BYE ? 'border-dashed border-slate-300 bg-white text-slate-400' : 'border-slate-200 bg-white'}`}
+                >
+                  <span className="w-6 shrink-0 text-right font-bold text-slate-500">{i + 1}</span>
+                  <span className="min-w-0 flex-1 truncate">{x === BYE ? 'BYE' : x ? nameOf(x) : '未定'}</span>
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="grid max-h-80 gap-1.5 overflow-y-auto sm:grid-cols-2">
             {pos.map((_, i) => (
               <label key={i} className="flex items-center gap-1.5 text-xs">

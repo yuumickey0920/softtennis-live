@@ -45,7 +45,7 @@ export function RubberCard({ m, tie, map, nos, tone, label, fav, onOpen, compact
           <span className="block truncate text-sm font-extrabold leading-tight">{m.parent_id ? team || nameOfSide(m, side, map) : nameOfSide(m, side, map)}</span>
           {players && <span className="block truncate text-[11px] leading-tight text-slate-500">{players}</span>}
         </span>
-        {m.status !== 'wait' && <span className={`grid h-8 w-9 shrink-0 place-items-center rounded-md text-base font-extrabold tabular-nums ${win ? 'bg-pink-100 text-accent' : 'bg-slate-200/80 text-slate-800'}`}>{games}</span>}
+        {m.status !== 'wait' && <span className={`grid h-8 w-9 shrink-0 place-items-center rounded-md text-base font-extrabold tabular-nums ${win ? 'bg-red-100 text-red-600' : 'bg-slate-200/80 text-slate-800'}`}>{games}</span>}
       </div>
     );
   };

@@ -40,7 +40,7 @@ export function MatchCard({ m, map, fav, onOpen, compact, showCourt }: { m: Matc
         <span className="block truncate text-sm leading-tight">{name}</span>
         {!compact && affOfSide(m, side, map) && <span className="block truncate text-[11px] font-normal leading-tight text-slate-500">{affOfSide(m, side, map)}</span>}
       </span>
-      {m.status !== 'wait' && <span className={`grid h-7 w-8 place-items-center rounded-md text-base font-extrabold tabular-nums ${win ? 'bg-pink-100 text-accent' : 'bg-slate-200/80 text-slate-800'}`}>{games}</span>}
+      {m.status !== 'wait' && <span className={`grid h-7 w-8 place-items-center rounded-md text-base font-extrabold tabular-nums ${win ? 'bg-red-100 text-red-600' : 'bg-slate-200/80 text-slate-800'}`}>{games}</span>}
       {active && <span className="w-9 text-center text-sm font-bold tabular-nums text-brand-dark">{label}</span>}
     </div>
   );

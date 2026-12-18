@@ -18,7 +18,9 @@ export function BracketView({ matches, map, mode, startRound, scale, onOpen }: {
           <div key={i} className="absolute text-center text-[11px] font-bold text-slate-500" style={{ left: h.x, top: 0, width: L.cardW }}>{h.label}</div>
         ))}
         <svg className="absolute left-0" style={{ top: hh }} width={L.width + 8} height={L.height + 8} aria-hidden>
-          {L.lines.map((pts, i) => <polyline key={i} points={pts.map((p) => p.join(',')).join(' ')} fill="none" stroke="#94a3b8" strokeWidth={1.5} />)}
+          {L.lines.map((pts, i) => !L.winLines[i] && <polyline key={i} points={pts.map((p) => p.join(',')).join(' ')} fill="none" stroke="#94a3b8" strokeWidth={1.5} />)}
+          {/* 勝ち上がった側を赤線で辿る(灰色の線の上に重ねる) */}
+          {L.lines.map((pts, i) => L.winLines[i] && <polyline key={`w${i}`} data-win="1" points={pts.map((p) => p.join(',')).join(' ')} fill="none" stroke="#e11d48" strokeWidth={3} strokeLinejoin="round" />)}
         </svg>
         {L.nodes.map((n) => {
           const m = n.m;
@@ -28,9 +30,29 @@ export function BracketView({ matches, map, mode, startRound, scale, onOpen }: {
             <div className={rowCls(win)} style={{ height: L.cardH / 2 }}>
               {pos !== null && <span className="w-5 shrink-0 text-[10px] text-slate-400">{pos}</span>}
               <span className="min-w-0 flex-1 truncate text-xs" title={affOfSide(m, side, map)}>{nameOfSide(m, side, map)}</span>
-              {m.status !== 'wait' && !m.bye && <span className="w-4 text-center text-xs font-extrabold tabular-nums">{games}</span>}
+              {m.status !== 'wait' && !m.bye && <span className={`w-4 text-center text-xs font-extrabold tabular-nums ${win ? 'text-red-600' : ''}`}>{games}</span>}
             </div>
           );
+          if (m.bye) {
+            // BYE(不戦勝)は「BYE」を出さず、シード選手だけを単独の枠で表示して、そのまま次の試合へ線をつなぐ
+            const side = m.entry_a ? 'A' : 'B';
+            const h = L.cardH / 2;
+            return (
+              <button
+                key={m.id}
+                onClick={() => onOpen(m)}
+                aria-label={`${nameOfSide(m, side, map)}(シード)`}
+                data-testid="bracket-single"
+                className="absolute overflow-hidden rounded-md border border-slate-300 bg-white text-left shadow-sm hover:border-brand"
+                style={{ left: n.x, top: hh + n.y - h / 2, width: L.cardW, height: h }}
+              >
+                <div className="flex h-full items-center gap-1 px-1.5 font-extrabold">
+                  {(side === 'A' ? n.posA : n.posB) !== null && <span className="w-5 shrink-0 text-[10px] font-normal text-slate-400">{side === 'A' ? n.posA : n.posB}</span>}
+                  <span className="min-w-0 flex-1 truncate text-xs" title={affOfSide(m, side, map)}>{nameOfSide(m, side, map)}</span>
+                </div>
+              </button>
+            );
+          }
           return (
             <button
               key={m.id}
