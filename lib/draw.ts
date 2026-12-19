@@ -2,7 +2,7 @@
 import { newMatch, roundLabel, seedOrder } from './bracket';
 import { settle } from './flow';
 import { drawKey } from './matchOps';
-import type { Entry, GameFormat, Match, MatchPatch } from './types';
+import type { Entry, GameFormat, Match, MatchPatch, TournamentSettings } from './types';
 
 /** 枠: エントリーID / 'BYE' / null(未定) */
 export type Slot = string | null;
@@ -197,6 +197,10 @@ export function buildLeagueBlocks(tid: string, blocks: string[][], opt: LeagueOp
   });
   return out;
 }
+
+/** ドローごとのゲーム数(設定がなければ大会の標準) */
+export const drawFormatKey = (category: string, draw: string): string => `${category}|${draw}`;
+export const formatFor = (t: { game_format: GameFormat; settings: TournamentSettings }, category: string, draw: string): GameFormat => t.settings.draw_formats?.[drawFormatKey(category, draw)] ?? t.game_format;
 
 export const leagueDrawName = (prefix: string | undefined, blocks: number, b: number): string => `${prefix ?? 'リーグ'}${blocks > 1 ? String.fromCharCode(65 + b) : ''}`;
 

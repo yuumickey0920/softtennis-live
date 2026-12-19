@@ -22,9 +22,13 @@ export function HqPanel({ match, board, commit, onReopen }: Props) {
   const cfg = cfgOf(match);
   const w = gamesToWin(cfg.gameFormat);
   const [reason, setReason] = useState<FinishReason>('normal');
-  const [ga, setGa] = useState('');
-  const [gb, setGb] = useState('');
-  const [rows, setRows] = useState<{ a: string; b: string }[]>(() => Array.from({ length: cfg.gameFormat }, () => ({ a: '', b: '' })));
+  // 審判入力の途中から切り替えた場合は、ここまでに決まったゲームを引き継いで入力済みにする
+  const carry = match.status !== 'done' && match.score_log.length > 0;
+  const [ga, setGa] = useState(carry ? String(match.games_a) : '');
+  const [gb, setGb] = useState(carry ? String(match.games_b) : '');
+  const [rows, setRows] = useState<{ a: string; b: string }[]>(() =>
+    Array.from({ length: cfg.gameFormat }, (_, i) => (carry && match.games[i] ? { a: String(match.games[i].a), b: String(match.games[i].b) } : { a: '', b: '' })),
+  );
   const [winner, setWinner] = useState<Side | ''>('');
   const [start, setStart] = useState(match.start_time);
   const [end, setEnd] = useState(match.end_time);
@@ -70,7 +74,7 @@ export function HqPanel({ match, board, commit, onReopen }: Props) {
 
   return (
     <div className="space-y-4">
-      {match.score_log.length > 0 && <p className="notice border-amber-200 bg-amber-50 text-amber-900">審判入力の途中データ(P1〜P{match.score_log.length})があります。結果入力で確定すると置き換えられます。</p>}
+      {match.score_log.length > 0 && <p className="notice border-amber-200 bg-amber-50 text-amber-900">審判入力の途中データ(P1〜P{match.score_log.length})があります。ここまでに決まったゲーム({match.games_a}-{match.games_b})を入力済みにしてあります。残りの結果を入力して確定すると、ポイントごとの履歴は結果のみの記録に置き換わります。</p>}
       <div>
         <label className="label" htmlFor="reason">終了理由</label>
         <select id="reason" className="input" value={reason} onChange={(e) => setReason(e.target.value as FinishReason)}>

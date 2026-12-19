@@ -2,8 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Repository } from '@/lib/repository';
-import type { Entry, Match, Tournament } from '@/lib/types';
-import { applySeedSet, BYE, buildConsolation, buildFromPositions, buildLeague, buildMultiSheet, buildPractice, diffMatches, duplicatesIn, positionsOf, swapPositions, type DrawGroup, type Slot } from '@/lib/draw';
+import type { Entry, GameFormat, Match, Tournament } from '@/lib/types';
+import { applySeedSet, BYE, buildConsolation, drawFormatKey, formatFor, buildFromPositions, buildLeague, buildMultiSheet, buildPractice, diffMatches, duplicatesIn, positionsOf, swapPositions, type DrawGroup, type Slot } from '@/lib/draw';
 import { autoAssignCourts } from '@/lib/bracket';
 import { MatchModal } from './MatchModal';
 import { TieModal } from './TieModal';
@@ -11,6 +11,7 @@ import { teamNos } from './TieCards';
 import { FORMAT_PRESETS, formatOf, isTie, rubberLabels, validFormat } from '@/lib/team';
 import { DrawView } from './DrawView';
 import { DaysPanel } from './DaysPanel';
+import { DrawFormats, GAME_FORMATS } from './DrawFormats';
 import { FinalsPanel } from './FinalsPanel';
 import { LeagueEditor } from './LeagueEditor';
 import { applyFinalsPositions, finalsGroup, finalsStarted } from '@/lib/finalsOps';
@@ -28,6 +29,7 @@ export function DrawTab({ repo, t, board, onOpenMatch, onAnalytics, onChanged }:
   const [method, setMethod] = useState<Method>('tournament');
   const [sheets, setSheets] = useState(1);
   const [blocks, setBlocks] = useState(1);
+  const [fmt, setFmt] = useState<GameFormat>(t.game_format);
   const team = t.kind === 'team';
 
   const cats = useMemo(() => [...new Set(board.entries.filter((e) => !e.withdrawn).map((e) => e.category))].sort(), [board.entries]);
@@ -89,12 +91,16 @@ export function DrawTab({ repo, t, board, onOpenMatch, onAnalytics, onChanged }:
     if (old.length > 0 && !window.confirm(started ? `「${cat || '種別なし'}」のドローを作り直します。入力済みの結果・得点はすべて消えます。よろしいですか?` : `「${cat || '種別なし'}」のドローを作り直します(コート割付も初期化されます)。よろしいですか?`)) return;
     void run(async () => {
       const ids = catEntries.map((e) => e.id);
-      const base = { category: cat, gameFormat: t.game_format };
+      const base = { category: cat, gameFormat: fmt };
       const aff = Object.fromEntries(catEntries.map((e) => [e.id, e.affiliation]));
       const ms = method === 'league' ? buildLeague(t.id, ids, { ...base, blocks, aff, avoidSameTeam: !!t.settings.avoid_same_team }) : buildMultiSheet(t.id, ids, { ...base, sheets });
       if (old.length) await repo.deleteMatches(old.map((m) => m.id));
       await repo.addMatches(t.id, ms);
       await dropFinals();
+      // 作成したドローのゲーム数を記録(あとから枠を編集して試合が増えても同じゲーム数になる)
+      const df = { ...(t.settings.draw_formats ?? {}) };
+      new Set(ms.map((m) => m.draw)).forEach((d) => (df[drawFormatKey(cat, d)] = fmt));
+      onChanged(await repo.updateSettings(t.id, { ...t.settings, draw_formats: df }));
       await board.reload();
       return `「${cat || '種別なし'}」のドローを作成しました(${ms.length}試合)。`;
     });
@@ -106,7 +112,7 @@ export function DrawTab({ repo, t, board, onOpenMatch, onAnalytics, onChanged }:
     if (old.length > 0 && !window.confirm(`「${cat || '種別なし'}」の既存の試合を消して、練習試合を組み直します。よろしいですか?`)) return;
     void run(async () => {
       const aff = Object.fromEntries(catEntries.map((e) => [e.id, e.affiliation]));
-      const ms = buildPractice(t.id, catEntries.map((e) => e.id), { category: cat, rounds, gameFormat: t.game_format, aff, avoidSameTeam: !!t.settings.avoid_same_team });
+      const ms = buildPractice(t.id, catEntries.map((e) => e.id), { category: cat, rounds, gameFormat: fmt, aff, avoidSameTeam: !!t.settings.avoid_same_team });
       if (!ms.length) throw new Error('組める対戦がありません(同チーム回避の設定をご確認ください)');
       if (old.length) await repo.deleteMatches(old.map((m) => m.id));
       await repo.addMatches(t.id, ms);
@@ -163,6 +169,12 @@ export function DrawTab({ repo, t, board, onOpenMatch, onAnalytics, onChanged }:
                   </select>
                 </div>
               )}
+              <div>
+                <label className="label" htmlFor="dfmt">ゲーム数(このドロー)</label>
+                <select id="dfmt" className="input w-auto" value={fmt} onChange={(e) => setFmt(Number(e.target.value) as GameFormat)}>
+                  {GAME_FORMATS.map((g) => <option key={g} value={g}>{g}ゲームマッチ</option>)}
+                </select>
+              </div>
               <button className="btn btn-primary" onClick={create} disabled={busy || catEntries.length < 2}>{board.matches.some((m) => m.category === cat) ? 'ドローを作り直す' : 'ドローを作成'}</button>
             </div>
             <p className="text-xs text-slate-600">エントリー番号(No)順がシード順です。枠が埋まらない場合は BYE(不戦勝)として自動で勝ち上がります。{team && ' 団体戦では各対戦のオーダーを「試合・コート」から提出します。'}</p>
@@ -186,6 +198,7 @@ export function DrawTab({ repo, t, board, onOpenMatch, onAnalytics, onChanged }:
 
       {cats.length > 0 && cat && board.matches.some((m) => m.category === cat) && (
         <>
+          <DrawFormats repo={repo} t={t} board={board} cat={cat} run={run} busy={busy} onChanged={onChanged} />
           <FinalsPanel repo={repo} t={t} matches={board.matches} cat={cat} run={run} busy={busy} onChanged={onChanged} reload={board.reload} />
           <LeagueEditor repo={repo} t={t} matches={board.matches} entries={board.entries.filter((e) => !e.withdrawn && e.category === cat)} cat={cat} run={run} busy={busy} reload={board.reload} />
           <DaysPanel repo={repo} t={t} board={board} cat={cat} onChanged={onChanged} />
@@ -243,7 +256,7 @@ function DrawEditor({ repo, t, board, group, entries, run, busy }: { repo: Repos
   const apply = () =>
     run(async () => {
       if (dups.length) throw new Error(`同じエントリーが複数の枠にいます: ${dups.map(nameOf).join('、')}`);
-      const next = buildFromPositions(t.id, pos, { category: group.category, draw: group.draw, gameFormat: t.game_format });
+      const next = buildFromPositions(t.id, pos, { category: group.category, draw: group.draw, gameFormat: formatFor(t, group.category, group.draw) });
       const d = diffMatches(group.matches, next);
       for (const u of d.updates) await repo.updateMatch(u.id, u.patch);
       if (d.adds.length) await repo.addMatches(t.id, d.adds);
@@ -254,7 +267,7 @@ function DrawEditor({ repo, t, board, group, entries, run, busy }: { repo: Repos
 
   const makeConsolation = () =>
     run(async () => {
-      const { created, links } = buildConsolation(t.id, group.matches, { category: group.category, draw: 'コンソレーション', gameFormat: t.game_format });
+      const { created, links } = buildConsolation(t.id, group.matches, { category: group.category, draw: 'コンソレーション', gameFormat: formatFor(t, group.category, 'コンソレーション') });
       await repo.addMatches(t.id, created);
       for (const l of links) await repo.updateMatch(l.id, l.patch);
       await board.reload();

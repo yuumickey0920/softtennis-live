@@ -3,7 +3,7 @@ import type { FinishReason, GameResult, PointRecord, Side } from './tennisEngine
 // データモデル。フィールド名は Supabase のテーブル列(snake_case)と一致させている。
 
 export type TournamentKind = 'individual' | 'team';
-export type GameFormat = 5 | 7 | 9;
+export type GameFormat = 3 | 5 | 7 | 9;
 
 export interface Organization {
   id: string;
@@ -42,6 +42,8 @@ export interface TournamentSettings {
   finals?: FinalsLink[];
   /** 開催日数(複数日開催) 既定1 */
   days?: number;
+  /** ドローごとのゲーム数(キー: `${種別}|${ドロー名}`)。予選リーグと決勝などで別々にできる */
+  draw_formats?: Record<string, GameFormat>;
 }
 
 /** 決勝トーナメントの1枠の出どころ(block=0始まりのブロック番号, rank=1始まりの順位) */

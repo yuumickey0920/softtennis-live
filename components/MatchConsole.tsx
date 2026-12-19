@@ -97,7 +97,7 @@ export function MatchConsole({ repo, t, board, matchId, onBack }: { repo: Reposi
       </div>
 
       <section className="card">
-        {mode === 'umpire' && <UmpirePanel match={match} board={board} onFinalize={finalize} onReopen={reopen} />}
+        {mode === 'umpire' && <UmpirePanel match={match} board={board} onFinalize={finalize} onReopen={reopen} practice={!!t.settings.practice_mode} onSwitchHq={() => setMode('hq')} />}
         {mode === 'hq' && <HqPanel match={match} board={board} commit={commit} onReopen={reopen} />}
         {mode === 'self' && <SelfPanel repo={repo} t={t} match={match} board={board} commit={commit} />}
       </section>

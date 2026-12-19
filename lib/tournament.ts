@@ -14,7 +14,7 @@ export function normalizeInput(input: TournamentInput): TournamentInput {
   if (name.length > 120) throw new Error('大会名は120文字以内で入力してください');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.held_on)) throw new Error('開催日を入力してください');
   if (input.kind !== 'individual' && input.kind !== 'team') throw new Error('個人戦/団体戦を選択してください');
-  if (![5, 7, 9].includes(input.game_format)) throw new Error('ゲーム数は5・7・9から選択してください');
+  if (![3, 5, 7, 9].includes(input.game_format)) throw new Error('ゲーム数は3・5・7・9から選択してください');
   if (input.venues.length === 0) throw new Error('会場を1つ以上設定してください');
   const seen = new Set<string>();
   const venues = input.venues.map((v, i) => {

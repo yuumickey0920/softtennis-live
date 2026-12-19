@@ -33,7 +33,7 @@ export function ModeSettings({ repo, t, onChanged }: { repo: Repository; t: Tour
   return (
     <section className="card space-y-4">
       <h2 className="text-base font-bold">運営設定</h2>
-      {sw('練習試合モード', '勝ち上がり・順位を前提にしない自由な組合せ。「ドロー」タブに練習試合の組合せ作成が出ます。ゲストには「練習試合」と表示されます。', !!s.practice_mode, (v) => void save({ practice_mode: v }))}
+      {sw('練習試合・校内戦モード', '勝ち上がり・順位を前提にしない自由な組合せ。「ドロー」タブに練習試合の組合せ作成が出ます。ゲストには「練習試合」と表示されます。審判入力の画面で「タイム → 選手交代」が使えるようになります(公式戦ではオフのままにしてください)。', !!s.practice_mode, (v) => void save({ practice_mode: v }))}
       {sw('同チーム同士の対戦を避ける', 'リーグ戦・練習試合の順番対戦で、同じ所属のペア同士を組みません(所属が空欄のエントリーは対象外)。', !!s.avoid_same_team, (v) => void save({ avoid_same_team: v }))}
       {t.kind === 'team' && (
         <div className="space-y-3 rounded-xl bg-slate-50 p-3">

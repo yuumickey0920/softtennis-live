@@ -70,7 +70,7 @@ export function TournamentForm({ initial, submitLabel, onSubmit, onCancel }: Pro
       <div>
         <span className="label">ゲーム数(1試合)</span>
         <div className="flex gap-2" role="radiogroup" aria-label="ゲーム数">
-          {([5, 7, 9] as const).map((g) => (
+          {([3, 5, 7, 9] as const).map((g) => (
             <label key={g} className={radio(format === g)}>
               <input type="radio" className="sr-only" name="fmt" checked={format === g} onChange={() => setFormat(g)} />{g}ゲームマッチ
             </label>

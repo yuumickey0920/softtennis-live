@@ -5,6 +5,7 @@ import type { Match } from '@/lib/types';
 import { addPoint, rebuild, undo, type Side } from '@/lib/tennisEngine';
 import { namesOf, scorePatch, stateOf } from '@/lib/matchOps';
 import { ScoreBoard } from './ScoreBoard';
+import { SubstitutionBox } from './SubstitutionBox';
 import type { Board } from './useBoard';
 
 interface Props {
@@ -12,10 +13,14 @@ interface Props {
   board: Board;
   onFinalize(): Promise<void>;
   onReopen(): Promise<void>;
+  /** 練習試合・校内戦モード(タイム→選手交代を使える) */
+  practice?: boolean;
+  /** 途中から結果入力(本部入力)に切り替える */
+  onSwitchHq?(): void;
 }
 
 /** 審判(進行入力): A/Bのポイント加算とUndoだけで、スコア・ゲーム・ファイナル・サーブ権を自動計算する */
-export function UmpirePanel({ match, board, onFinalize, onReopen }: Props) {
+export function UmpirePanel({ match, board, onFinalize, onReopen, practice, onSwitchHq }: Props) {
   const st = useMemo(() => stateOf(match, board.entryMap), [match, board.entryMap]);
   const names = namesOf(match, board.entryMap);
   const [firstServer, setFirst] = useState<Side | null>(match.first_server);
@@ -127,6 +132,10 @@ export function UmpirePanel({ match, board, onFinalize, onReopen }: Props) {
       )}
       {match.status !== 'done' && (
         <button className="btn w-full" disabled={st.pointNo === 0} onClick={doUndo}>↶ 1ポイント戻す(Undo)</button>
+      )}
+      {practice && match.status !== 'done' && <SubstitutionBox match={match} board={board} />}
+      {onSwitchHq && match.status !== 'done' && (
+        <button className="btn w-full" onClick={onSwitchHq} data-testid="switch-hq">ここから結果だけの入力に切り替える(ここまでのゲームを引き継ぎます)</button>
       )}
 
       {match.status === 'review' && st.finished && (

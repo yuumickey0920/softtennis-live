@@ -38,7 +38,7 @@ language plpgsql security definer set search_path = public as $$
 declare a text := public.code_auth(tid, code); k text;
   allowed text[] := array['status','game_format','final_points','first_server','side_pair','games_a','games_b','points_a','points_b',
     'winner_entry_id','finish_reason','input_mode','games','score_log','warnings','timeouts','winner_no','sign_confirmed',
-    'start_time','end_time','started_at','ended_at','entry_a','entry_b','chief_umpire','assistant_umpire','line_umpire','umpire_id'];
+    'start_time','end_time','started_at','ended_at','entry_a','entry_b','chief_umpire','assistant_umpire','line_umpire','umpire_id','pair_a','pair_b'];
 begin
   if a <> 'ok' then return jsonb_build_object('ok', false, 'error', a); end if;
   if not exists (select 1 from public.matches where id = mid and tournament_id = tid) then

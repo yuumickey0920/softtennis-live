@@ -44,7 +44,7 @@ create table if not exists public.tournaments (
   name        text not null check (char_length(name) between 1 and 100),
   held_on     date,
   kind        text not null default 'individual' check (kind in ('individual','team')),
-  game_format int  not null default 7 check (game_format in (5,7,9)),
+  game_format int  not null default 7 check (game_format in (3,5,7,9)),
   court_count int  not null default 1 check (court_count between 1 and 200),
   venues      jsonb not null default '[]'::jsonb,   -- [{id,name,courts}]
   published   boolean not null default false,       -- ゲストサイト公開スイッチ
@@ -103,7 +103,7 @@ create table if not exists public.matches (
   entry_b          text references public.entries(id) on delete set null,
   umpire_id        text references public.umpires(id) on delete set null,
   status           text not null default 'wait' check (status in ('wait','live','review','done')),
-  game_format      int  not null default 7 check (game_format in (5,7,9)),
+  game_format      int  not null default 7 check (game_format in (3,5,7,9)),
   final_points     int  not null default 7,
   games_a          int  not null default 0,
   games_b          int  not null default 0,

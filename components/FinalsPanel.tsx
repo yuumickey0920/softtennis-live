@@ -2,8 +2,9 @@
 
 import { useState } from 'react';
 import type { Repository } from '@/lib/repository';
-import type { FinalsLink, Match, Tournament } from '@/lib/types';
-import { leagueBlocksOf, groupDraws } from '@/lib/draw';
+import type { FinalsLink, GameFormat, Match, Tournament } from '@/lib/types';
+import { drawFormatKey, formatFor, leagueBlocksOf, groupDraws } from '@/lib/draw';
+import { GAME_FORMATS } from './DrawFormats';
 import { finalsSlots, resolveFinals, slotLabel } from '@/lib/finals';
 import { applyFinalsPositions, createFinalsMatches, finalsStarted } from '@/lib/finalsOps';
 
@@ -17,13 +18,16 @@ export function FinalsPanel({ repo, t, matches, cat, run, busy, onChanged, reloa
   const leagues = leagueBlocksOf(groupDraws(matches.filter((m) => m.category === cat)));
   const link = (t.settings.finals ?? []).find((l) => l.category === cat);
   const [per, setPer] = useState(link?.per_block ?? 2);
+  const [ff, setFf] = useState<GameFormat | 0>(0);
   if (leagues.length === 0) return null;
+  /** 決勝トーナメントのゲーム数(未選択なら設定済み、なければリーグと同じ) */
+  const finalsFmt: GameFormat = ff || formatFor(t, cat, leagues.length ? (t.settings.draw_formats?.[drawFormatKey(cat, FINALS_DRAW)] ? FINALS_DRAW : leagues[0].draw) : FINALS_DRAW);
   const maxPer = Math.min(...leagues.map((l) => l.ids.length));
   const hasDraw = matches.some((m) => m.category === cat && m.draw === FINALS_DRAW);
 
   const save = async (next: FinalsLink | null) => {
     const others = (t.settings.finals ?? []).filter((l) => l.category !== cat);
-    onChanged(await repo.updateSettings(t.id, { ...t.settings, finals: next ? [...others, next] : others }));
+    onChanged(await repo.updateSettings(t.id, { ...t.settings, draw_formats: { ...(t.settings.draw_formats ?? {}), [drawFormatKey(cat, FINALS_DRAW)]: finalsFmt }, finals: next ? [...others, next] : others }));
   };
   const create = () =>
     run(async () => {
@@ -31,7 +35,7 @@ export function FinalsPanel({ repo, t, matches, cat, run, busy, onChanged, reloa
       const old = matches.filter((m) => m.category === cat && m.draw === FINALS_DRAW).map((m) => m.id);
       if (old.length) await repo.deleteMatches(old);
       const nl: FinalsLink = { category: cat, draw: FINALS_DRAW, per_block: per, blocks: leagues.map((l) => l.draw), slots: finalsSlots(leagues.length, per) };
-      await createFinalsMatches(repo, t, nl);
+      await createFinalsMatches(repo, { ...t, settings: { ...t.settings, draw_formats: { ...(t.settings.draw_formats ?? {}), [drawFormatKey(cat, FINALS_DRAW)]: finalsFmt } } }, nl);
       await save(nl);
       await reload();
       return `決勝トーナメントを作成しました。各リーグが全て終わると、順位に応じて自動で枠が埋まります。`;
@@ -65,6 +69,11 @@ export function FinalsPanel({ repo, t, matches, cat, run, busy, onChanged, reloa
           <label className="text-sm">各ブロック上位
             <select className="input w-auto" value={per} onChange={(e) => setPer(Number(e.target.value))} aria-label="進出人数">
               {Array.from({ length: maxPer }, (_, i) => i + 1).filter((n) => n * leagues.length >= 2).map((n) => <option key={n} value={n}>{n}組</option>)}
+            </select>
+          </label>
+          <label className="text-sm">決勝のゲーム数
+            <select className="input w-auto" value={finalsFmt} onChange={(e) => setFf(Number(e.target.value) as GameFormat)} aria-label="決勝トーナメントのゲーム数">
+              {GAME_FORMATS.map((g) => <option key={g} value={g}>{g}ゲームマッチ</option>)}
             </select>
           </label>
           <button className="btn btn-primary" disabled={busy} onClick={() => void create()}>決勝トーナメントを作成</button>

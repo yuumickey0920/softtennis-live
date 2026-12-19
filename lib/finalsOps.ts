@@ -1,9 +1,9 @@
 // 決勝トーナメントの作成・反映(Repository を使う処理)
 import type { Repository } from './repository';
 import type { FinalsLink, Match, Tournament } from './types';
-import { BYE, buildFromPositions, diffMatches, type Slot } from './draw';
+import { BYE, buildFromPositions, diffMatches, formatFor, type Slot } from './draw';
 
-const opt = (t: Tournament, link: FinalsLink) => ({ category: link.category, draw: link.draw, gameFormat: t.game_format });
+const opt = (t: Tournament, link: FinalsLink) => ({ category: link.category, draw: link.draw, gameFormat: formatFor(t, link.category, link.draw) });
 
 /** 決勝トーナメントの試合を(全枠未定で)追加する */
 export async function createFinalsMatches(repo: Repository, t: Tournament, link: FinalsLink): Promise<number> {
