@@ -37,7 +37,7 @@ export function TieConsole({ repo, t, board, tieId, onBack, onOpenMatch, onSingl
   const eB = tie.entry_b ? board.entryMap.get(tie.entry_b) : undefined;
   const l = lineOf(tie, board.entryMap);
   const sc = tieScore(tie, board.matches);
-  const locked = rubbers.some((r) => r.status !== 'wait');
+  const locked = rubbers.some((r) => r.status !== 'wait' && r.status !== 'calling');
   const dcfg = deadlineCfg(t.settings.team_deadlines);
   const prevEnd = dcfg.enabled ? prevTieEnd(tie, board.matches) : null;
   const yellow = async (label: string) => {
@@ -129,7 +129,7 @@ export function TieConsole({ repo, t, board, tieId, onBack, onOpenMatch, onSingl
                   <span className="badge">{STATUS_LABEL[r.status]}</span>
                   <span className="text-xs font-bold text-slate-500">{rubberLabelOf(r, labels)}</span>
                   <span className="min-w-0 flex-1 truncate">{rl.nameA} vs {rl.nameB}</span>
-                  {r.status !== 'wait' && <span className="font-extrabold tabular-nums">{rl.gamesA}-{rl.gamesB}</span>}
+                  {r.status !== 'wait' && r.status !== 'calling' && <span className="font-extrabold tabular-nums">{rl.gamesA}-{rl.gamesB}</span>}
                   <button className="btn btn-primary btn-sm" onClick={() => onOpenMatch(r.id)}>開く</button>
                 </li>
               );

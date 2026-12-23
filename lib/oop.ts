@@ -28,7 +28,7 @@ export function scheduleMatches(all: Match[]): Match[] {
     if (parentsWithRubbers.has(m.id)) return false;
     if (m.parent_id) {
       const p = byId.get(m.parent_id);
-      if (p?.status === 'done' && m.status === 'wait') return false;
+      if (p?.status === 'done' && (m.status === 'wait' || m.status === 'calling')) return false;
     }
     return true;
   });
@@ -58,7 +58,7 @@ export function unassigned(ms: Match[], cols: Col[], opt: { showDone: boolean })
 export function oopOf(queue: Match[]): { now: Match | null; next: Match | null; after: Match | null } {
   const now = queue.find((m) => m.status === 'live' || m.status === 'review') ?? null;
   // 対戦相手が両方決まっている試合を先に(未定の試合は、決まるまで後ろ)
-  const w0 = queue.filter((m) => m.status === 'wait');
+  const w0 = [...queue.filter((m) => m.status === 'calling'), ...queue.filter((m) => m.status === 'wait')];
   const waiting = [...w0.filter((m) => m.entry_a && m.entry_b), ...w0.filter((m) => !(m.entry_a && m.entry_b))];
   return { now, next: waiting[0] ?? null, after: waiting[1] ?? null };
 }

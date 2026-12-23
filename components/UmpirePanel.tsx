@@ -17,10 +17,12 @@ interface Props {
   practice?: boolean;
   /** 途中から結果入力(本部入力)に切り替える */
   onSwitchHq?(): void;
+  /** 棄権(R)で終了する(本部入力の棄権フォームへ) */
+  onRetire?(): void;
 }
 
 /** 審判(進行入力): A/Bのポイント加算とUndoだけで、スコア・ゲーム・ファイナル・サーブ権を自動計算する */
-export function UmpirePanel({ match, board, onFinalize, onReopen, practice, onSwitchHq }: Props) {
+export function UmpirePanel({ match, board, onFinalize, onReopen, practice, onSwitchHq, onRetire }: Props) {
   const st = useMemo(() => stateOf(match, board.entryMap), [match, board.entryMap]);
   const names = namesOf(match, board.entryMap);
   const [firstServer, setFirst] = useState<Side | null>(match.first_server);
@@ -91,13 +93,16 @@ export function UmpirePanel({ match, board, onFinalize, onReopen, practice, onSw
           }}>設定を保存</button>
           {editToss && <button className="btn" onClick={() => { setEditToss(false); setFirst(match.first_server); setSide(match.side_pair); }}>キャンセル</button>}
         </div>
+        {onRetire && match.status !== 'done' && !editToss && (
+          <button className="btn btn-danger w-full" onClick={onRetire} data-testid="retire-r">棄権(R)で終了する(試合開始前)</button>
+        )}
       </div>
     );
   }
 
   const locked = busy || match.status === 'done' || st.finished;
   const add = (side: Side) => {
-    if (locked && !(match.status === 'live' || match.status === 'wait')) return;
+    if (locked && !(match.status === 'live' || (match.status === 'wait' || match.status === 'calling'))) return;
     if (st.finished || match.status === 'done') return;
     const now = new Date();
     void board.patchMatch(match.id, scorePatch(match, addPoint(st, side, now.toISOString()), now));
@@ -134,6 +139,9 @@ export function UmpirePanel({ match, board, onFinalize, onReopen, practice, onSw
         <button className="btn w-full" disabled={st.pointNo === 0} onClick={doUndo}>↶ 1ポイント戻す(Undo)</button>
       )}
       {practice && match.status !== 'done' && <SubstitutionBox match={match} board={board} />}
+      {onRetire && match.status !== 'done' && (
+        <button className="btn btn-danger w-full" onClick={onRetire} data-testid="retire-r">棄権(R)で終了する</button>
+      )}
       {onSwitchHq && match.status !== 'done' && (
         <button className="btn w-full" onClick={onSwitchHq} data-testid="switch-hq">ここから結果だけの入力に切り替える(ここまでのゲームを引き継ぎます)</button>
       )}

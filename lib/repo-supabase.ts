@@ -1,6 +1,7 @@
 // Supabase 実装。Auth / PostgreSQL(RLS) / Realtime を使う。
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { normalizeMatch } from './bracket';
+import type { OrderError, OrderSubmission, OrderTeamView } from './orders';
 import type { Repository } from './repository';
 import type { Entry, EntryInput, TournamentSettings, Match, MatchPatch, Session, Submission, SubmissionPayload, Tournament, TournamentInput, Umpire, Venue } from './types';
 import type { Side } from './tennisEngine';
@@ -359,6 +360,37 @@ export function createSupabaseRepository(): Repository {
     async setCheckedIn(entryId, checkedIn) {
       const r = await sb().from('entries').update({ checked_in: checkedIn, checked_in_at: checkedIn ? new Date().toISOString() : null }).eq('id', entryId);
       if (r.error) fail(r.error, '受付の更新に失敗しました');
+    },
+
+    async listOrders(tid) {
+      const r = await sb().from('order_submissions').select('*').eq('tournament_id', tid);
+      if (r.error) fail(r.error, 'オーダー票の取得に失敗しました');
+      return r.data as OrderSubmission[];
+    },
+
+    async saveOrderAdmin(_tid, tieId, side, payload) {
+      const r = await sb().rpc('order_admin_save', { p_tie: tieId, p_side: side, p_payload: payload });
+      if (r.error) fail(r.error, 'オーダーの保存に失敗しました');
+    },
+
+    async returnOrder(tid, tieId, side) {
+      const r = await sb().from('order_submissions').update({ status: 'returned' }).eq('tournament_id', tid).eq('tie_id', tieId).eq('side', side);
+      if (r.error) fail(r.error, '差し戻しに失敗しました');
+    },
+
+    async orderTeamList(tid, teamName, code) {
+      const r = await sb().rpc('order_team_list', { p_tid: tid, p_name: teamName, p_code: code });
+      if (r.error) fail(r.error, 'オーダー票の取得に失敗しました');
+      const d = r.data as { ok: boolean; error?: OrderError } & Partial<OrderTeamView>;
+      if (!d?.ok) return { ok: false, error: d?.error ?? 'bad' };
+      return { ok: true, view: { team_id: d.team_id!, team_name: d.team_name!, team_no: d.team_no ?? null, ties: d.ties ?? [] } };
+    },
+
+    async orderTeamSubmit(tid, tieId, teamName, code, payload) {
+      const r = await sb().rpc('order_team_submit', { p_tid: tid, p_tie: tieId, p_name: teamName, p_code: code, p_payload: payload });
+      if (r.error) fail(r.error, '提出に失敗しました');
+      const d = r.data as { ok: boolean; error?: OrderError; submitted_hm?: string };
+      return d?.ok ? { ok: true, submitted_hm: d.submitted_hm ?? '' } : { ok: false, error: d?.error ?? 'invalid' };
     },
 
     async selfCheckIn(tid, name, code) {

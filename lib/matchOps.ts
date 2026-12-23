@@ -90,6 +90,8 @@ export interface ResultOpts {
   reason: Match['finish_reason'];
   start_time?: string;
   end_time?: string;
+  /** 棄権(R)の理由メモ */
+  note?: string;
 }
 
 /** 本部入力・選手送信の承認で結果を確定する内容 */
@@ -112,6 +114,7 @@ export function resultPatch(m: Match, check: Extract<ResultCheck, { ok: true }>,
     end_time: opts.end_time || m.end_time || hhmm(now),
     ended_at: now.toISOString(),
     started_at: m.started_at,
+    finish_note: opts.reason === 'normal' ? '' : (opts.note ?? '').trim(),
   };
 }
 
@@ -144,6 +147,7 @@ export function clearResultPatch(): MatchPatch {
     end_time: '',
     started_at: null,
     ended_at: null,
+    finish_note: '',
   };
 }
 
@@ -183,7 +187,7 @@ export function advancePlan(m: Match, all: Match[], winnerId: string | null): { 
   const n = nextOf(m, all);
   if (!n) return { plan: null };
   const cur = n.match[n.field];
-  if (cur && cur !== winnerId && n.match.status !== 'wait') return { error: '次の試合がすでに進行・終了しているため、勝者を変更できません。先に次の試合の結果を取り消してください。' };
+  if (cur && cur !== winnerId && n.match.status !== 'wait' && n.match.status !== 'calling') return { error: '次の試合がすでに進行・終了しているため、勝者を変更できません。先に次の試合の結果を取り消してください。' };
   return { plan: { id: n.match.id, patch: { [n.field]: winnerId } as MatchPatch } };
 }
 
@@ -191,13 +195,13 @@ export function advancePlan(m: Match, all: Match[], winnerId: string | null): { 
 export function unadvancePlan(m: Match, all: Match[]): { plan: Plan } | { error: string } {
   const n = nextOf(m, all);
   if (!n || !n.match[n.field]) return { plan: null };
-  if (n.match.status !== 'wait') return { error: '次の試合がすでに進行・終了しているため、取り消せません。先に次の試合の結果を取り消してください。' };
+  if (n.match.status !== 'wait' && n.match.status !== 'calling') return { error: '次の試合がすでに進行・終了しているため、取り消せません。先に次の試合の結果を取り消してください。' };
   return { plan: { id: n.match.id, patch: { [n.field]: null } as MatchPatch } };
 }
 
 // ───────── 表示用 ─────────
 
-export const STATUS_LABEL: Record<Match['status'], string> = { wait: '試合前', live: '試合中', review: '結果確認中', done: '終了' };
+export const STATUS_LABEL: Record<Match['status'], string> = { wait: '試合前', calling: '呼び出し中', live: '試合中', review: '結果確認中', done: '終了' };
 
 export const roundTitle = (m: Pick<Match, 'round_no' | 'round_label'>): string => (m.round_label ? `${m.round_label}` : `第${m.round_no}回戦`);
 

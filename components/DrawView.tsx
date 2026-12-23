@@ -120,10 +120,11 @@ export function DrawView({ matches, map, fav, onOpen, adminSlot, team }: { match
         </div>
       )}
 
+      {g && <div className="no-print"><button className="btn btn-sm" onClick={() => window.print()} data-testid="draw-print">🖨 この表をA4で印刷</button></div>}
       {g?.kind === 'league' ? (
-        <LeagueView g={g} map={map} fav={fav} onOpen={onOpen} team={team} all={matches} />
+        <div className="print-area"><LeagueView g={g} map={map} fav={fav} onOpen={onOpen} team={team} all={matches} /></div>
       ) : (
-        <div className={`grid gap-4 ${two && view === 'whole' ? 'md:grid-cols-2' : ''}`}>
+        <div className={`print-area print-draw grid gap-4 ${two && view === 'whole' ? 'md:grid-cols-2' : ''}`}>
           {drawsToShow.map((d) => (
             <div key={d.key} className="space-y-1">
               {(two || inCat.length > 1) && <h3 className="text-sm font-extrabold text-slate-700">{d.draw || KIND_LABEL[d.kind]}</h3>}

@@ -65,7 +65,7 @@ function put(w: Work, tgt: { match: Match; field: 'entry_a' | 'entry_b' } | null
   if (!tgt || !entry) return null;
   const cur = w.map.get(tgt.match.id)!;
   const existing = cur[tgt.field];
-  if (existing && existing !== entry && cur.status !== 'wait') return '次の試合がすでに進行・終了しているため、結果を変更できません。先に次の試合の結果を取り消してください。';
+  if (existing && existing !== entry && cur.status !== 'wait' && cur.status !== 'calling') return '次の試合がすでに進行・終了しているため、結果を変更できません。先に次の試合の結果を取り消してください。';
   w.set(cur.id, { [tgt.field]: entry } as MatchPatch);
   return null;
 }
@@ -115,7 +115,7 @@ export function finishPlan(all: Match[], m: Match, selfPatch: MatchPatch): PlanR
 function recomputeTie(w: Work, tie: Match, selfId: string): PlanResult {
   const sc = tieScore(tie, w.list());
   const rs = w.list().filter((x) => x.parent_id === tie.id);
-  const started = rs.some((r) => r.status !== 'wait');
+  const started = rs.some((r) => r.status !== 'wait' && r.status !== 'calling');
   if (sc.decided) {
     if (tie.status !== 'done' || tie.winner_entry_id !== sc.decided) {
       w.set(tie.id, { status: 'done', games_a: sc.winsA, games_b: sc.winsB, winner_entry_id: sc.decided, finish_reason: 'normal', ended_at: new Date().toISOString() });
@@ -134,7 +134,7 @@ function removeFrom(w: Work, tgt: { match: Match; field: 'entry_a' | 'entry_b' }
   const cur = w.map.get(tgt.match.id)!;
   if (cur[tgt.field] !== entry) return null;
   const auto = cur.bye && cur.status === 'done';
-  if (cur.status !== 'wait' && !auto) return '次の試合がすでに進行・終了しているため、取り消せません。先に次の試合の結果を取り消してください。';
+  if (cur.status !== 'wait' && cur.status !== 'calling' && !auto) return '次の試合がすでに進行・終了しているため、取り消せません。先に次の試合の結果を取り消してください。';
   w.set(cur.id, { [tgt.field]: null, ...(auto ? { status: 'wait', winner_entry_id: null } : {}) } as MatchPatch);
   if (auto) return removeFrom(w, nextOf(cur, w.list()), entry);
   return null;

@@ -50,7 +50,7 @@ export function applyOrders(all: Match[], tie: Match, orders: Orders, entries: M
   const err = checkOrders(orders, n, labels);
   if (err) return { adds: [], updates: [], error: err };
   const exist = rubbersOf(all, tie.id);
-  if (exist.some((r) => r.status !== 'wait')) return { adds: [], updates: [], error: '試合が始まっているため、オーダーを変更できません' };
+  if (exist.some((r) => r.status !== 'wait' && r.status !== 'calling')) return { adds: [], updates: [], error: '試合が始まっているため、オーダーを変更できません' };
   const pair = (names: string[], team: string | null) => {
     const ps = names.map((x) => x.trim()).filter(Boolean);
     return { pair: ps.join('・'), players: ps, affiliation: (team && entries.get(team)?.name) || '' };

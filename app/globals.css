@@ -17,6 +17,7 @@
   .card { @apply rounded-2xl border border-slate-200 bg-white p-5 shadow-sm; }
   .badge { @apply inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700; }
   .badge-live { @apply bg-emerald-100 text-emerald-800; }
+  .badge-call { @apply animate-pulse bg-orange-500 text-white; }
   .badge-draft { @apply bg-amber-100 text-amber-800; }
   .notice { @apply rounded-xl border px-4 py-3 text-sm leading-relaxed; }
 }
@@ -34,4 +35,24 @@
   body.sheet-print * { visibility: hidden; }
   body.sheet-print .sheet-print-target, body.sheet-print .sheet-print-target * { visibility: visible; }
   body.sheet-print .sheet-print-target { position: absolute; left: 0; top: 0; width: 100%; border: none; }
+}
+
+/* ───── 印刷(A4): .print-area だけを出力する ───── */
+@media print {
+  @page { size: A4; margin: 8mm; }
+  html, body { background: #fff !important; }
+  body * { visibility: hidden !important; }
+  .print-area, .print-area * { visibility: visible !important; }
+  .print-area { position: absolute; left: 0; top: 0; width: 100%; box-shadow: none !important; border: 0 !important; margin: 0 !important; }
+  .no-print { display: none !important; }
+  .print-break { break-after: page; page-break-after: always; }
+  .animate-pulse { animation: none !important; }
+}
+.sheet-a4 { background: #fff; color: #000; font-family: 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', sans-serif; }
+.sheet-a4 .bx { border: 1px solid #000; }
+.sheet-a4 .bx2 { border: 2px solid #000; }
+@media print {
+  .print-draw { zoom: 0.62; }
+  .print-area .overflow-auto { max-height: none !important; overflow: visible !important; }
+  .print-area .no-print { display: none !important; }
 }

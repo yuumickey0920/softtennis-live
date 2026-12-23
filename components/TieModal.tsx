@@ -8,7 +8,7 @@ import type { Match } from '@/lib/types';
 import { FavStar } from './MatchCard';
 
 function scoreText(r: Match): React.ReactNode {
-  if (r.status === 'wait') return <span className="text-slate-400">-</span>;
+  if ((r.status === 'wait' || r.status === 'calling')) return <span className="text-slate-400">-</span>;
   const fin = r.games.find((g) => g.final);
   const lose = fin ? Math.min(fin.a, fin.b) : null;
   const a = r.games_a;

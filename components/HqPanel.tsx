@@ -9,19 +9,21 @@ import type { Board } from './useBoard';
 interface Props {
   match: Match;
   board: Board;
-  commit(input: ResultInput, opts: { mode: 'hq' | 'self'; reason: FinishReason; start_time?: string; end_time?: string }): Promise<string | null>;
+  commit(input: ResultInput, opts: { mode: 'hq' | 'self'; reason: FinishReason; start_time?: string; end_time?: string; note?: string }): Promise<string | null>;
   onReopen(): Promise<void>;
+  initialReason?: FinishReason;
 }
 
 const num = (s: string): number => (s.trim() === '' ? NaN : Number(s));
 const REASONS: FinishReason[] = ['normal', 'def', 'ret', 'wo', 'dq'];
 
 /** 本部(結果入力): 途中の1点入力なしで、最終ゲームカウント・各ゲーム内訳・勝者・終了理由を直接入力して確定する */
-export function HqPanel({ match, board, commit, onReopen }: Props) {
+export function HqPanel({ match, board, commit, onReopen, initialReason }: Props) {
   const names = namesOf(match, board.entryMap);
   const cfg = cfgOf(match);
   const w = gamesToWin(cfg.gameFormat);
-  const [reason, setReason] = useState<FinishReason>('normal');
+  const [reason, setReason] = useState<FinishReason>(initialReason ?? 'normal');
+  const [note, setNote] = useState(match.finish_note ?? '');
   // 審判入力の途中から切り替えた場合は、ここまでに決まったゲームを引き継いで入力済みにする
   const carry = match.status !== 'done' && match.score_log.length > 0;
   const [ga, setGa] = useState(carry ? String(match.games_a) : '');
@@ -46,7 +48,7 @@ export function HqPanel({ match, board, commit, onReopen }: Props) {
   if (match.status === 'done')
     return (
       <div className="space-y-2">
-        <p className="notice border-emerald-200 bg-emerald-50 font-bold text-emerald-800">確定済み: {STATUS_LABEL.done} {match.games_a}-{match.games_b}({REASON_LABEL[match.finish_reason]}) 勝者 {match.winner_entry_id === match.entry_a ? names.A.pair : names.B.pair}</p>
+        <p className="notice border-emerald-200 bg-emerald-50 font-bold text-emerald-800">確定済み: {STATUS_LABEL.done} {match.games_a}-{match.games_b}({REASON_LABEL[match.finish_reason]}) 勝者 {match.winner_entry_id === match.entry_a ? names.A.pair : names.B.pair}{match.finish_note ? `(${match.finish_note})` : ''}</p>
         <button className="btn" disabled={busy} onClick={() => { setBusy(true); void onReopen().finally(() => setBusy(false)); }}>確定を取り消して修正する</button>
       </div>
     );
@@ -63,7 +65,7 @@ export function HqPanel({ match, board, commit, onReopen }: Props) {
         games: rows.slice(0, rowCount).map((r) => ({ a: num(r.a), b: num(r.b) })),
         winner: reason === 'normal' ? derived : winner || null,
       };
-      const e = await commit(input, { mode: 'hq', reason, start_time: start, end_time: end });
+      const e = await commit(input, { mode: 'hq', reason, start_time: start, end_time: end, note });
       if (e) setErr(e);
     } finally {
       setBusy(false);
@@ -125,6 +127,12 @@ export function HqPanel({ match, board, commit, onReopen }: Props) {
         </div>
       )}
 
+      {reason !== 'normal' && reason !== 'dq' && (
+        <div>
+          <label className="label" htmlFor="rnote">棄権(R)の理由メモ(任意)</label>
+          <input id="rnote" className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="例: 体調不良・遅刻" />
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-3">
         <div><label className="label" htmlFor="hs">開始時刻(任意)</label><input id="hs" type="time" className="input" value={start} onChange={(e) => setStart(e.target.value)} /></div>
         <div><label className="label" htmlFor="he">終了時刻(空欄なら確定時刻)</label><input id="he" type="time" className="input" value={end} onChange={(e) => setEnd(e.target.value)} /></div>

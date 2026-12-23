@@ -7,6 +7,7 @@ import { buildTournament, newVenue, normalizeInput, sumCourts, validatePasscode 
 import { shortId } from './ids';
 import { DEFAULT_PASSCODE } from './config';
 import { autoAssignCourts, buildBracket, normalizeMatch } from './bracket';
+import { checkOrderPayload, jstHm, normalizePayload, orderLockedReason, reflectOrders, slotSpecs, type OrderSide, type OrderSubmission, type OrderTeamTie } from './orders';
 
 const KEY = 'sugulive:local:v1';
 const EVENT = 'sugulive:local-changed';
@@ -31,9 +32,10 @@ interface Db {
   matches: Match[];
   submissions: Submission[];
   codes: Record<string, string>;
+  orders: OrderSubmission[];
 }
 
-const empty = (): Db => ({ users: [], orgs: [], tournaments: [], passcodes: {}, sessionUserId: null, demoSeeded: false, entries: [], umpires: [], matches: [], submissions: [], codes: {} });
+const empty = (): Db => ({ users: [], orgs: [], tournaments: [], passcodes: {}, sessionUserId: null, demoSeeded: false, entries: [], umpires: [], matches: [], submissions: [], codes: {}, orders: [] });
 
 function load(): Db {
   try {
@@ -42,6 +44,7 @@ function load(): Db {
       const db = { ...empty(), ...(JSON.parse(raw) as Partial<Db>) };
       db.matches = db.matches.map(normalizeMatch);
       db.entries = db.entries.map((e) => ({ ...e, category: e.category ?? '' }));
+      db.orders = db.orders ?? [];
       return db;
     }
   } catch {
@@ -123,6 +126,37 @@ function seedDemo(db: Db): void {
 }
 
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
+
+/** チーム名(正式名のみ)+4桁コードで本人確認 */
+function teamByCode(db: Db, tid: string, name: string, code: string): Entry | null {
+  const norm = (x: string) => x.replace(/[\s\u3000]/g, '');
+  const nm = norm(name);
+  if (!nm || nm.length > 60) return null;
+  return db.entries.find((e) => e.tournament_id === tid && !e.withdrawn && db.codes[e.id] === code.trim() && norm(e.name) === nm) ?? null;
+}
+
+/** オーダーを保存し、個別試合(進行表)へ反映する */
+function storeOrder(db: Db, tid: string, tieId: string, side: OrderSide, payload: OrderSubmission['payload'], byAdmin: boolean): OrderSubmission {
+  const now = new Date();
+  let o = db.orders.find((x) => x.tie_id === tieId && x.side === side);
+  if (!o) {
+    o = { id: shortId(10), tournament_id: tid, tie_id: tieId, side, payload, status: 'submitted', submitted_hm: jstHm(now), submitted_at: now.toISOString(), by_admin: byAdmin };
+    db.orders.push(o);
+  } else Object.assign(o, { payload, status: 'submitted', submitted_hm: jstHm(now), submitted_at: now.toISOString(), by_admin: byAdmin });
+  const t = db.tournaments.find((x) => x.id === tid)!;
+  const all = db.matches.filter((m) => m.tournament_id === tid);
+  const tie = all.find((m) => m.id === tieId)!;
+  const emap = new Map(db.entries.filter((e) => e.tournament_id === tid).map((e) => [e.id, e]));
+  const r = reflectOrders(all, tie, db.orders.filter((x) => x.tie_id === tieId), emap, slotSpecs(t.settings));
+  r.updates.forEach((u) => {
+    const m = db.matches.find((x) => x.id === u.id);
+    if (m) Object.assign(m, clone(u.patch));
+  });
+  const del = new Set(r.deletes);
+  db.matches = db.matches.filter((m) => !del.has(m.id));
+  db.matches.push(...clone(r.adds).map(normalizeMatch));
+  return o;
+}
 
 export function createLocalRepository(): Repository {
   const mustOrg = (db: Db): string => {
@@ -406,6 +440,7 @@ export function createLocalRepository(): Repository {
       const old = new Set(db.matches.filter((m) => m.tournament_id === tid).map((m) => m.id));
       db.matches = db.matches.filter((m) => m.tournament_id !== tid).concat(clone(matches));
       db.submissions = db.submissions.filter((s) => !old.has(s.match_id));
+      db.orders = db.orders.filter((o) => !old.has(o.tie_id));
       save(db);
       return clone(matches);
     },
@@ -447,7 +482,79 @@ export function createLocalRepository(): Repository {
       const set = new Set(ids);
       db.matches = db.matches.filter((m) => !set.has(m.id) && !(m.parent_id && set.has(m.parent_id)));
       db.submissions = db.submissions.filter((s) => !set.has(s.match_id));
+      db.orders = db.orders.filter((o) => !set.has(o.tie_id));
       save(db);
+    },
+
+    async listOrders(tid) {
+      const db = load();
+      mustOwn(db, tid);
+      return clone(db.orders.filter((o) => o.tournament_id === tid));
+    },
+
+    async saveOrderAdmin(tid, tieId, side, payload) {
+      const db = load();
+      mustOwn(db, tid);
+      const t = db.tournaments.find((x) => x.id === tid);
+      const tie = db.matches.find((m) => m.id === tieId && m.tournament_id === tid && !m.parent_id);
+      if (!t || !tie) throw new Error('対戦が見つかりません');
+      const specs = slotSpecs(t.settings);
+      const err = checkOrderPayload(specs, payload);
+      if (err) throw new Error(err);
+      const lock = orderLockedReason(db.matches.filter((m) => m.tournament_id === tid), tie);
+      if (lock) throw new Error(lock);
+      storeOrder(db, tid, tieId, side, normalizePayload(specs, payload), true);
+      save(db);
+    },
+
+    async returnOrder(tid, tieId, side) {
+      const db = load();
+      mustOwn(db, tid);
+      const o = db.orders.find((x) => x.tie_id === tieId && x.side === side);
+      if (o) o.status = 'returned';
+      save(db);
+    },
+
+    async orderTeamList(tid, teamName, code) {
+      const db = load();
+      const t = db.tournaments.find((x) => x.id === tid);
+      if (!t || !isPublic(t) || !t.settings.order_open) return { ok: false, error: 'closed' };
+      const team = teamByCode(db, tid, teamName, code);
+      if (!team) return { ok: false, error: 'bad' };
+      const mine = db.matches.filter((m) => m.tournament_id === tid && !m.parent_id && !m.bye && (m.entry_a === team.id || m.entry_b === team.id) && m.entry_a && m.entry_b);
+      const nameOf = (id: string | null) => db.entries.find((e) => e.id === id)?.name ?? '';
+      const ties: OrderTeamTie[] = mine.map((m) => {
+        const side: OrderSide = m.entry_a === team.id ? 'A' : 'B';
+        const own = db.orders.find((o) => o.tie_id === m.id && o.side === side);
+        const opp = db.orders.find((o) => o.tie_id === m.id && o.side !== side);
+        return {
+          tie_id: m.id, round_label: m.round_label, draw: m.draw, category: m.category, court_no: m.court_no, order_no: m.order_no,
+          opponent: nameOf(side === 'A' ? m.entry_b : m.entry_a), side, status: own?.status ?? 'none', own: own ? clone(own.payload) : null,
+          own_hm: own?.submitted_hm ?? '', opponent_submitted: opp?.status === 'submitted',
+        };
+      });
+      const no = db.entries.filter((e) => e.tournament_id === tid).findIndex((e) => e.id === team.id);
+      return { ok: true, view: { team_id: team.id, team_name: team.name, team_no: no >= 0 ? no + 1 : null, ties } };
+    },
+
+    async orderTeamSubmit(tid, tieId, teamName, code, payload) {
+      const db = load();
+      const t = db.tournaments.find((x) => x.id === tid);
+      if (!t || !isPublic(t) || !t.settings.order_open) return { ok: false, error: 'closed' };
+      const team = teamByCode(db, tid, teamName, code);
+      if (!team) return { ok: false, error: 'bad' };
+      const tie = db.matches.find((m) => m.id === tieId && m.tournament_id === tid && !m.parent_id);
+      if (!tie || (tie.entry_a !== team.id && tie.entry_b !== team.id)) return { ok: false, error: 'notfound' };
+      const side: OrderSide = tie.entry_a === team.id ? 'A' : 'B';
+      const cur = db.orders.find((o) => o.tie_id === tieId && o.side === side);
+      if (cur && cur.status === 'submitted') return { ok: false, error: 'already' };
+      if (orderLockedReason(db.matches.filter((m) => m.tournament_id === tid), tie)) return { ok: false, error: 'started' };
+      const specs = slotSpecs(t.settings);
+      const err = checkOrderPayload(specs, payload);
+      if (err) return { ok: false, error: 'invalid', message: err };
+      const o = storeOrder(db, tid, tieId, side, normalizePayload(specs, payload), false);
+      save(db);
+      return { ok: true, submitted_hm: o.submitted_hm };
     },
 
     async listEntryCodes(tid) {

@@ -42,7 +42,7 @@ export function MatchModal({ t, m, map, fav, onClose, onAnalytics, children }: {
                 <span className={`w-2 text-amber-500`}>{l.server === s ? '●' : ''}</span>
                 <span className="min-w-0 flex-1 break-words text-base">{name}</span>
                 {fav && id && <FavStar on={fav.entries.has(id)} onToggle={() => fav.toggleEntry(id)} label={name} />}
-                {m.status !== 'wait' && <span className="w-7 text-center text-2xl font-extrabold tabular-nums">{games}</span>}
+                {m.status !== 'wait' && m.status !== 'calling' && <span className="w-7 text-center text-2xl font-extrabold tabular-nums">{games}</span>}
                 {active && <span className="w-10 text-center text-lg font-bold tabular-nums text-brand-dark">{lab}</span>}
               </div>
             );

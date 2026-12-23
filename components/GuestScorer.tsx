@@ -82,7 +82,7 @@ function Scorer({ t, code, onLock }: { t: Tournament; code: string; onLock(): vo
     if (m.bye || parents.has(m.id) || !m.entry_a || !m.entry_b) return false;
     if (filter === 'active') return m.status === 'live' || m.status === 'review';
     if (filter === 'done') return m.status === 'done';
-    return m.status === 'wait';
+    return (m.status === 'wait' || m.status === 'calling');
   });
 
   if (open)
@@ -95,8 +95,8 @@ function Scorer({ t, code, onLock }: { t: Tournament; code: string; onLock(): vo
     return (
       <button key={m.id} className="card w-full text-left" onClick={() => setOpen(m.id)}>
         <p className="text-xs text-slate-500">{m.draw ? `${m.draw} ` : ''}{roundTitle(m)}{m.court_no ? ` / 第${m.court_no}コート` : ''} ・ {STATUS_LABEL[m.status]}</p>
-        <p className="mt-0.5 font-bold">{l.nameA} <span className="tabular-nums text-brand-dark">{m.status === 'wait' ? '' : l.gamesA}</span></p>
-        <p className="font-bold">{l.nameB} <span className="tabular-nums text-brand-dark">{m.status === 'wait' ? '' : l.gamesB}</span></p>
+        <p className="mt-0.5 font-bold">{l.nameA} <span className="tabular-nums text-brand-dark">{(m.status === 'wait' || m.status === 'calling') ? '' : l.gamesA}</span></p>
+        <p className="font-bold">{l.nameB} <span className="tabular-nums text-brand-dark">{(m.status === 'wait' || m.status === 'calling') ? '' : l.gamesB}</span></p>
       </button>
     );
   };

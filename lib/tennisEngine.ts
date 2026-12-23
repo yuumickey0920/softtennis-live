@@ -397,9 +397,9 @@ export type ResultCheck =
 
 export const REASON_LABEL: Record<FinishReason, string> = {
   normal: '通常終了',
-  def: '棄権(DEF)',
-  ret: '途中棄権(RET)',
-  wo: '不戦勝(W.O.)',
+  def: 'R(棄権)',
+  ret: 'R(途中棄権)',
+  wo: 'R(不戦・棄権)',
   dq: '失格(DQ)',
 };
 
@@ -457,11 +457,12 @@ export function checkResult(cfg: EngineConfig, input: ResultInput, firstServer: 
   return { ok: true, winner: input.winner, games, gamesA: ga, gamesB: gb };
 }
 
-/** 一覧用の結果テキスト(例: 4-2 / W.O. / DEF) */
+/** 棄権系(画面表記はすべて「R」) */
+export const isRetire = (r: FinishReason): boolean => r === 'def' || r === 'ret' || r === 'wo';
+
+/** 一覧用の結果テキスト(例: 4-2 / R / 2-1 R)。棄権はすべて「R」に統一 */
 export function resultText(reason: FinishReason, gamesA: number, gamesB: number): string {
-  if (reason === 'wo') return 'W.O.';
-  if (reason === 'def') return gamesA + gamesB > 0 ? `${gamesA}-${gamesB} DEF` : 'DEF';
+  if (isRetire(reason)) return gamesA + gamesB > 0 ? `${gamesA}-${gamesB} R` : 'R';
   if (reason === 'dq') return gamesA + gamesB > 0 ? `${gamesA}-${gamesB} DQ` : 'DQ';
-  if (reason === 'ret') return `${gamesA}-${gamesB} RET`;
   return `${gamesA}-${gamesB}`;
 }

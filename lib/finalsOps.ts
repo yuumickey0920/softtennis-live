@@ -25,4 +25,4 @@ export async function applyFinalsPositions(repo: Repository, t: Tournament, all:
 }
 
 /** 決勝トーナメントがすでに始まっている(結果が入っている)か */
-export const finalsStarted = (all: Match[], link: FinalsLink): boolean => finalsGroup(all, link).some((m) => m.status !== 'wait' && !m.bye);
+export const finalsStarted = (all: Match[], link: FinalsLink): boolean => finalsGroup(all, link).some((m) => m.status !== 'wait' && m.status !== 'calling' && !m.bye);

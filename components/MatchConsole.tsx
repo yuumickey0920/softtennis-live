@@ -7,6 +7,7 @@ import { checkResult, REASON_LABEL, type FinishReason, type ResultInput } from '
 import { cfgOf, clearResultPatch, finalizePatch, lineOf, resultPatch, roundTitle, STATUS_LABEL, stateOf } from '@/lib/matchOps';
 import { finishPlan, reopenPlan, type Change } from '@/lib/flow';
 import { HqPanel } from './HqPanel';
+import { UnsentBar } from './UnsentBar';
 import { Scoresheet } from './Scoresheet';
 import { SelfPanel } from './SelfPanel';
 import { SheetEditor } from './SheetEditor';
@@ -21,6 +22,7 @@ export function MatchConsole({ repo, t, board, matchId, onBack }: { repo: Reposi
   const match = board.matches.find((m) => m.id === matchId);
   const [mode, setMode] = useState<Mode>(match?.input_mode ?? 'umpire');
   const [err, setErr] = useState('');
+  const [hqReason, setHqReason] = useState<FinishReason>('normal');
 
   if (!match)
     return (
@@ -37,7 +39,7 @@ export function MatchConsole({ repo, t, board, matchId, onBack }: { repo: Reposi
   const venue = t.venues.find((v) => v.id === match.venue_id);
 
   /** 本部入力・選手送信の承認: 検証 → 試合を確定 → 勝者を次の枠へ反映。エラー文字列 or null を返す */
-  const commit = async (input: ResultInput, opts: { mode: 'hq' | 'self'; reason: FinishReason; start_time?: string; end_time?: string }): Promise<string | null> => {
+  const commit = async (input: ResultInput, opts: { mode: 'hq' | 'self'; reason: FinishReason; start_time?: string; end_time?: string; note?: string }): Promise<string | null> => {
     if (!match.entry_a || !match.entry_b) return '対戦相手が決まっていません';
     const check = checkResult(cfgOf(match), input, match.first_server);
     if (!check.ok) return check.error;
@@ -76,13 +78,19 @@ export function MatchConsole({ repo, t, board, matchId, onBack }: { repo: Reposi
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <button className="btn btn-sm" onClick={onBack}>← 試合一覧</button>
-        <span className={`badge ${match.status === 'live' ? 'badge-live' : match.status === 'review' ? 'badge-draft' : ''}`}>{STATUS_LABEL[match.status]}</span>
+        <span className={`badge ${match.status === 'calling' ? 'badge-call' : match.status === 'live' ? 'badge-live' : match.status === 'review' ? 'badge-draft' : ''}`}>{STATUS_LABEL[match.status]}</span>
+        {(match.status === 'wait' || match.status === 'calling') && match.entry_a && match.entry_b && (
+          <button className={`btn btn-sm ${match.status === 'calling' ? 'btn-primary' : ''}`} data-testid="toggle-calling" onClick={() => void board.patchMatch(match.id, { status: match.status === 'calling' ? 'wait' : 'calling' })}>
+            {match.status === 'calling' ? '呼び出しを取り消す' : '📣 呼び出し中にする'}
+          </button>
+        )}
         <span className="text-xs text-slate-500">{match.draw ? `${match.draw} ` : ''}{roundTitle(match)} / {venue ? `${venue.name} ` : ''}{match.court_no ? `第${match.court_no}コート` : 'コート未定'}{match.order_no ? ` ${match.order_no}試合目` : ''}</span>
       </div>
       <h2 className="break-words text-lg font-extrabold">
         <span className="text-brand">{line.nameA}</span> <span className="text-slate-400">vs</span> <span className="text-accent">{line.nameB}</span>
       </h2>
 
+      <UnsentBar board={board} />
       {(err || board.error) && (
         <p role="alert" className="notice border-red-200 bg-red-50 text-red-800">
           {err || board.error}
@@ -97,8 +105,8 @@ export function MatchConsole({ repo, t, board, matchId, onBack }: { repo: Reposi
       </div>
 
       <section className="card">
-        {mode === 'umpire' && <UmpirePanel match={match} board={board} onFinalize={finalize} onReopen={reopen} practice={!!t.settings.practice_mode} onSwitchHq={() => setMode('hq')} />}
-        {mode === 'hq' && <HqPanel match={match} board={board} commit={commit} onReopen={reopen} />}
+        {mode === 'umpire' && <UmpirePanel match={match} board={board} onFinalize={finalize} onReopen={reopen} practice={!!t.settings.practice_mode} onSwitchHq={() => { setHqReason('normal'); setMode('hq'); }} onRetire={() => { setHqReason('def'); setMode('hq'); }} />}
+        {mode === 'hq' && <HqPanel key={hqReason} match={match} board={board} commit={commit} onReopen={reopen} initialReason={hqReason} />}
         {mode === 'self' && <SelfPanel repo={repo} t={t} match={match} board={board} commit={commit} />}
       </section>
 

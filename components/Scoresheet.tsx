@@ -1,7 +1,7 @@
 'use client';
 
 import type { Entry, Match, Tournament } from '@/lib/types';
-import { gameServer, gamesToWin, type Side } from '@/lib/tennisEngine';
+import { gameServer, gamesToWin, isRetire, type Side } from '@/lib/tennisEngine';
 import { fmtDate } from '@/lib/format';
 import { matchResultText, roundTitle, type EntryMap } from '@/lib/matchOps';
 
@@ -124,7 +124,7 @@ export function Scoresheet({ tournament: t, match: m, entries, printable }: Prop
               <tr key={side}>
                 <th className={th}>{side}{side === 'A' ? '(' + (eA?.name ?? '未定') + ')' : '(' + (eB?.name ?? '未定') + ')'}</th>
                 {cols.map((i) => cell(side, i))}
-                <td className={`${td} w-14 text-center text-xl font-extrabold tabular-nums`}>{side === 'A' ? m.games_a : m.games_b}</td>
+                <td className={`${td} w-14 text-center text-xl font-extrabold tabular-nums`}>{side === 'A' ? m.games_a : m.games_b}{m.status === 'done' && isRetire(m.finish_reason) && winnerSide !== side ? <span className="ml-1 rounded bg-red-600 px-1 align-middle text-[11px] text-white">R</span> : ''}</td>
               </tr>
             ))}
           </tbody>

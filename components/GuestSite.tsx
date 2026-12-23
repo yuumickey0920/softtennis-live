@@ -20,7 +20,7 @@ import { Scoresheet } from './Scoresheet';
 import { AnalyticsView } from './AnalyticsView';
 import { BottomNav, type GuestView } from './BottomNav';
 import { DrawView } from './DrawView';
-import { MatchCard } from './MatchCard';
+import { MatchCard, RChip } from './MatchCard';
 import { MatchListView } from './MatchListView';
 import { MatchModal } from './MatchModal';
 import { TieModal } from './TieModal';
@@ -28,7 +28,7 @@ import { teamNos } from './TieCards';
 import { ScheduleGrid } from './ScheduleGrid';
 
 function MatchBadge({ m }: { m: Match }) {
-  const cls = m.status === 'live' ? 'badge-live' : m.status === 'review' ? 'badge-draft' : '';
+  const cls = m.status === 'calling' ? 'badge-call' : m.status === 'live' ? 'badge-live' : m.status === 'review' ? 'badge-draft' : '';
   return <span className={`badge ${cls}`}>{STATUS_LABEL[m.status]}</span>;
 }
 
@@ -39,7 +39,8 @@ function MatchLine({ m, map }: { m: Match; map: EntryMap }) {
     <div className={`flex items-center gap-2 ${win ? 'font-extrabold' : ''}`}>
       <span className="w-3 shrink-0 text-amber-500" aria-label={serving ? 'サーバー' : undefined}>{serving ? '●' : ''}</span>
       <span className="min-w-0 flex-1 truncate">{name}</span>
-      <span className="w-8 text-center text-xl font-extrabold tabular-nums">{m.status === 'wait' ? '' : games}</span>
+      <RChip m={m} win={win} />
+      <span className="w-8 text-center text-xl font-extrabold tabular-nums">{(m.status === 'wait' || m.status === 'calling') ? '' : games}</span>
       {active && <span className="w-14 text-center text-lg font-bold tabular-nums text-brand-dark">{label}</span>}
     </div>
   );
@@ -149,6 +150,11 @@ export function GuestSite() {
           ) : <span />}
         </div>
       </header>
+      {t?.settings?.banner?.on && t.settings.banner.text.trim() && (
+        <div className="sticky top-0 z-20 border-y-4 border-red-700 bg-red-600 text-white shadow-lg" role="alert" data-testid="live-banner">
+          <p className={`mx-auto ${opt.wide ? 'max-w-6xl' : 'max-w-3xl'} whitespace-pre-wrap px-4 py-3 text-base font-extrabold leading-snug sm:text-lg`}><span aria-hidden className="mr-2">🚨</span>{t.settings.banner.text}</p>
+        </div>
+      )}
       {opt.banner && (
         <div className="bg-slate-700 text-white" role="note">
           <p className={`mx-auto ${opt.wide ? 'max-w-6xl' : 'max-w-3xl'} px-4 py-3 text-xs leading-relaxed sm:text-sm`}><span aria-hidden className="mr-2 text-accent">📣</span>{opt.banner}</p>

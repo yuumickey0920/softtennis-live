@@ -31,7 +31,7 @@ export function MatchListView({ t, matches, entries, map, fav, onOpen, onDetail 
     return base.filter((m) => {
       if (cat !== 'all' && m.category !== cat) return false;
       if (favOnly && !isFavMatch(fav, m)) return false;
-      if (status === 'wait' && m.status !== 'wait') return false;
+      if (status === 'wait' && m.status !== 'wait' && m.status !== 'calling') return false;
       if (status === 'live' && m.status !== 'live' && m.status !== 'review') return false;
       if (status === 'done' && m.status !== 'done') return false;
       if (day !== 'all' && String(m.day_no) !== day) return false;
@@ -125,7 +125,7 @@ export function MatchListView({ t, matches, entries, map, fav, onOpen, onDetail 
                       <div className="flex items-center justify-between text-xs text-slate-600"><span>{m.draw ? `${m.draw} ` : ''}{roundTitle(m)}</span><StatusBadge m={m} /></div>
                       <p className="flex items-center gap-2 text-base font-extrabold"><span>vs.</span><span className="font-normal text-slate-500">{(m.entry_a === id ? m.entry_b : m.entry_a) ? noOf.get((m.entry_a === id ? m.entry_b : m.entry_a) as string) : ''}</span>{nameOfSide(m, opp, map)}</p>
                       <div className="flex flex-wrap items-center gap-2">
-                        {m.status !== 'wait' && <span className="text-3xl font-extrabold tabular-nums text-brand-dark">{my}<span className="text-xl">-{their}</span></span>}
+                        {m.status !== 'wait' && m.status !== 'calling' && <span className="text-3xl font-extrabold tabular-nums text-brand-dark">{my}<span className="text-xl">-{their}</span></span>}
                         {rs.map((r) => (
                           <span key={r.id} className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${r.status === 'done' && r.winner_entry_id === id ? 'bg-sky-100 text-sky-800' : 'bg-slate-100 text-slate-600'}`}>{rubberLabelOf(r, labels)}</span>
                         ))}
@@ -146,7 +146,7 @@ export function MatchListView({ t, matches, entries, map, fav, onOpen, onDetail 
                     <button className="block w-full text-left" onClick={() => onOpen(m)}>
                       <span className="font-semibold">vs {nameOfSide(m, opp, map)}</span>
                       {affOfSide(m, opp, map) && <span className="text-xs text-slate-500"> ({affOfSide(m, opp, map)})</span>}
-                      {m.status !== 'wait' && <span className="ml-2 font-extrabold tabular-nums">{my}-{their}</span>}
+                      {m.status !== 'wait' && m.status !== 'calling' && <span className="ml-2 font-extrabold tabular-nums">{my}-{their}</span>}
                       {won !== null && <span className={`ml-2 text-xs font-bold ${won ? 'text-emerald-700' : 'text-slate-500'}`}>{won ? '勝ち' : '負け'}</span>}
                       {m.status === 'done' && m.finish_reason !== 'normal' && <span className="ml-1 text-xs text-slate-500">{matchResultText(m)}</span>}
                     </button>

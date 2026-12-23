@@ -22,9 +22,9 @@ export function DrawFormats({ repo, t, board, cat, run, busy, onChanged }: {
       onChanged(await repo.updateSettings(t.id, { ...t.settings, draw_formats: df }));
       // まだ始まっていない試合(団体戦の個別試合を含む)に反映。始まった試合は変えない
       const ids = new Set(board.matches.filter((m) => m.category === cat && m.draw === draw && !m.parent_id).map((m) => m.id));
-      const targets = board.matches.filter((m) => (ids.has(m.id) || (m.parent_id && ids.has(m.parent_id))) && m.status === 'wait' && m.game_format !== f);
+      const targets = board.matches.filter((m) => (ids.has(m.id) || (m.parent_id && ids.has(m.parent_id))) && (m.status === 'wait' || m.status === 'calling') && m.game_format !== f);
       for (const m of targets) await board.patchMatch(m.id, { game_format: f });
-      const skipped = board.matches.filter((m) => (ids.has(m.id) || (m.parent_id && ids.has(m.parent_id))) && m.status !== 'wait').length;
+      const skipped = board.matches.filter((m) => (ids.has(m.id) || (m.parent_id && ids.has(m.parent_id))) && m.status !== 'wait' && m.status !== 'calling').length;
       return `「${draw}」を${f}ゲームマッチにしました(${targets.length}試合を変更${skipped ? `、始まっている${skipped}試合はそのまま` : ''})。`;
     });
 

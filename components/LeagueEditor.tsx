@@ -20,7 +20,7 @@ export function LeagueEditor({ repo, t, matches, entries, cat, run, busy, reload
   if (orig.length === 0) return null;
 
   const leagueMs = catMatches.filter((m) => m.kind === 'league');
-  const started = leagueMs.some((m) => m.status !== 'wait');
+  const started = leagueMs.some((m) => m.status !== 'wait' && m.status !== 'calling');
   const dirty = JSON.stringify(blocks) !== JSON.stringify(orig.map((b) => b.ids));
   const name = (id: string) => entries.find((e) => e.id === id)?.name ?? '?';
   const label = (b: number) => orig[b]?.draw ?? `ブロック${b + 1}`;

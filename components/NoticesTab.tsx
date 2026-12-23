@@ -41,8 +41,30 @@ export function NoticesTab({ repo, t, board, onChanged }: { repo: Repository; t:
     await board.reload();
   };
 
+  const bn = t.settings.banner ?? { text: '', on: false };
+  const [btext, setBtext] = useState(bn.text);
+  const saveBanner = async (on: boolean) => {
+    setErr('');
+    try {
+      onChanged(await repo.updateSettings(t.id, { ...t.settings, banner: { text: btext, on, at: new Date().toISOString() } }));
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    }
+  };
+
   return (
     <div className="space-y-4">
+      <section className="card space-y-3 border-red-300" data-testid="banner-editor">
+        <h2 className="text-base font-bold">🚨 全体お知らせバナー(ゲストの速報の最上部に目立つ表示)</h2>
+        <p className="text-xs text-slate-600">雨天中断・コート変更など、全員に今すぐ伝えたい連絡用です。「公開する」にするとすぐに /live の最上部に赤いバナーで出ます。</p>
+        <label className="label" htmlFor="btext">バナーの文章</label>
+        <textarea id="btext" className="input min-h-[72px]" value={btext} onChange={(e) => setBtext(e.target.value)} placeholder="例: 降雨のため20分中断します。B03コートの試合はB05コートへ変更します。" />
+        <div className="flex flex-wrap items-center gap-2">
+          <button className="btn btn-primary" disabled={!btext.trim()} onClick={() => void saveBanner(true)} data-testid="banner-on">{bn.on ? '内容を更新して公開中のまま' : '公開する'}</button>
+          <button className="btn" disabled={!bn.on} onClick={() => void saveBanner(false)} data-testid="banner-off">非公開にする</button>
+          <span className={`badge ${bn.on ? 'badge-call' : ''}`}>{bn.on ? '公開中' : '非公開'}</span>
+        </div>
+      </section>
       <section className="card space-y-3">
         <h2 className="text-base font-bold">掲示板に投稿(ゲストのホームに表示)</h2>
         <form onSubmit={(e) => void add(e)} className="space-y-3">

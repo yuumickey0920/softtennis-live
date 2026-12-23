@@ -44,6 +44,12 @@ export interface TournamentSettings {
   days?: number;
   /** ドローごとのゲーム数(キー: `${種別}|${ドロー名}`)。予選リーグと決勝などで別々にできる */
   draw_formats?: Record<string, GameFormat>;
+  /** 全体お知らせバナー(ゲストの速報の最上部に表示) */
+  banner?: { text: string; on: boolean; at?: string };
+  /** 団体戦: 任意枠(控え・予備・空欄提出可)の番号(1始まり) */
+  order_optional?: number[];
+  /** 団体戦: オーダー票の提出を受け付ける(チーム代表者のスマホ提出) */
+  order_open?: boolean;
 }
 
 /** 決勝トーナメントの1枠の出どころ(block=0始まりのブロック番号, rank=1始まりの順位) */
@@ -166,7 +172,7 @@ export interface Entry {
   category: string;
 }
 
-export type MatchStatus = 'wait' | 'live' | 'review' | 'done';
+export type MatchStatus = 'wait' | 'calling' | 'live' | 'review' | 'done';
 
 export interface Warning {
   side: Side;
@@ -248,12 +254,16 @@ export interface Match {
   pair_b: PairInfo | null;
   /** 団体戦: 提出されたオーダー(試合番号ごとの選手名) */
   orders: Orders | null;
+  /** 棄権(R)などの理由メモ(体調不良・遅刻 など) */
+  finish_note: string;
 }
 
 export type DrawKind = 'main' | 'consolation' | 'league';
 export interface PairInfo {
   pair: string;
   players: string[];
+  /** ふりがな(オーダー票から) */
+  kana?: string[];
   affiliation?: string;
 }
 export interface Orders {

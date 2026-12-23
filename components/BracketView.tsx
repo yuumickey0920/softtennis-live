@@ -1,5 +1,6 @@
 'use client';
 
+import { RChip } from './MatchCard';
 import { useMemo } from 'react';
 import { layoutBracket } from '@/lib/bracketLayout';
 import { affOfSide, nameOfSide, type EntryMap } from '@/lib/matchOps';
@@ -30,7 +31,8 @@ export function BracketView({ matches, map, mode, startRound, scale, onOpen }: {
             <div className={rowCls(win)} style={{ height: L.cardH / 2 }}>
               {pos !== null && <span className="w-5 shrink-0 text-[10px] text-slate-400">{pos}</span>}
               <span className="min-w-0 flex-1 truncate text-xs" title={affOfSide(m, side, map)}>{nameOfSide(m, side, map)}</span>
-              {m.status !== 'wait' && !m.bye && <span className={`w-4 text-center text-xs font-extrabold tabular-nums ${win ? 'text-red-600' : ''}`}>{games}</span>}
+              <RChip m={m} win={win} />
+              {m.status !== 'wait' && m.status !== 'calling' && !m.bye && <span className={`w-4 text-center text-xs font-extrabold tabular-nums ${win ? 'text-red-600' : ''}`}>{games}</span>}
             </div>
           );
           if (m.bye) {

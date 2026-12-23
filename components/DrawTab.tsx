@@ -87,7 +87,7 @@ export function DrawTab({ repo, t, board, onOpenMatch, onAnalytics, onChanged }:
 
   const create = () => {
     const old = board.matches.filter((m) => m.category === cat);
-    const started = old.some((m) => m.status !== 'wait' && !m.bye);
+    const started = old.some((m) => m.status !== 'wait' && m.status !== 'calling' && !m.bye);
     if (old.length > 0 && !window.confirm(started ? `「${cat || '種別なし'}」のドローを作り直します。入力済みの結果・得点はすべて消えます。よろしいですか?` : `「${cat || '種別なし'}」のドローを作り直します(コート割付も初期化されます)。よろしいですか?`)) return;
     void run(async () => {
       const ids = catEntries.map((e) => e.id);
@@ -242,7 +242,7 @@ function DrawEditor({ repo, t, board, group, entries, run, busy }: { repo: Repos
   useEffect(() => setPos(JSON.parse(origSig) as Slot[]), [origSig]);
 
   const hasFeeder = group.matches.some((m) => board.matches.some((x) => x.next_id === m.id || x.loser_next_id === m.id));
-  const started = group.matches.some((m) => m.status !== 'wait' && !m.bye);
+  const started = group.matches.some((m) => m.status !== 'wait' && m.status !== 'calling' && !m.bye);
   const dirty = JSON.stringify(pos) !== JSON.stringify(original);
   const dups = duplicatesIn(pos);
   const groupsOf4 = Math.floor(pos.length / 4);

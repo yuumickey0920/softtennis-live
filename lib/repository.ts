@@ -2,6 +2,7 @@
 import { supabaseConfigured } from './config';
 import type { Entry, EntryInput, TournamentSettings, Match, MatchPatch, Session, Submission, SubmissionPayload, Tournament, TournamentInput, Umpire } from './types';
 import type { Side } from './tennisEngine';
+import type { OrderListResult, OrderPayload, OrderSide, OrderSubmission, OrderSubmitResult } from './orders';
 import { createLocalRepository } from './repo-local';
 import { createSupabaseRepository } from './repo-supabase';
 
@@ -62,6 +63,17 @@ export interface Repository {
   setCheckedIn(entryId: string, checkedIn: boolean): Promise<void>;
   listSubmissions(tid: string): Promise<Submission[]>;
   setSubmissionStatus(id: string, status: 'approved' | 'rejected'): Promise<void>;
+
+  // 団体戦オーダー票(運営)
+  listOrders(tid: string): Promise<OrderSubmission[]>;
+  /** 運営による代理入力・修正(提出済みとして保存し、進行表へ反映) */
+  saveOrderAdmin(tid: string, tieId: string, side: OrderSide, payload: OrderPayload): Promise<void>;
+  /** 差し戻し(再提出を許可) */
+  returnOrder(tid: string, tieId: string, side: OrderSide): Promise<void>;
+
+  // 団体戦オーダー票(チーム代表者。ログイン不要・チーム名+4桁コードで本人確認)
+  orderTeamList(tid: string, teamName: string, code: string): Promise<OrderListResult>;
+  orderTeamSubmit(tid: string, tieId: string, teamName: string, code: string, payload: OrderPayload): Promise<OrderSubmitResult>;
 
   // ゲスト(公開中の大会だけ)
   listPublicTournaments(): Promise<Tournament[]>;

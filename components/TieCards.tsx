@@ -3,7 +3,7 @@
 import { affOfSide, nameOfSide, STATUS_LABEL, type EntryMap } from '@/lib/matchOps';
 import type { Favorites } from '@/lib/favorites';
 import type { Match } from '@/lib/types';
-import { FavStar } from './MatchCard';
+import { FavStar, RChip } from './MatchCard';
 
 /** 対戦ごとの色(背景 / 内側) */
 export const TONES: { bg: string; inner: string }[] = [
@@ -45,7 +45,8 @@ export function RubberCard({ m, tie, map, nos, tone, label, fav, onOpen, compact
           <span className="block truncate text-sm font-extrabold leading-tight">{m.parent_id ? team || nameOfSide(m, side, map) : nameOfSide(m, side, map)}</span>
           {players && <span className="block truncate text-[11px] leading-tight text-slate-500">{players}</span>}
         </span>
-        {m.status !== 'wait' && <span className={`grid h-8 w-9 shrink-0 place-items-center rounded-md text-base font-extrabold tabular-nums ${win ? 'bg-red-100 text-red-600' : 'bg-slate-200/80 text-slate-800'}`}>{games}</span>}
+        <RChip m={m} win={win} />
+        {m.status !== 'wait' && m.status !== 'calling' && <span className={`grid h-8 w-9 shrink-0 place-items-center rounded-md text-base font-extrabold tabular-nums ${win ? 'bg-red-100 text-red-600' : 'bg-slate-200/80 text-slate-800'}`}>{games}</span>}
       </div>
     );
   };
@@ -67,7 +68,7 @@ export function RubberCard({ m, tie, map, nos, tone, label, fav, onOpen, compact
       data-tone={tone}
     >
       <div className="mb-1 flex items-center gap-2">
-        <span className="rounded bg-white/80 px-2 py-0.5 text-xs font-extrabold">{STATUS_LABEL[m.status]}{m.category ? ` ・${m.category}` : ''}</span>
+        <span className={`rounded px-2 py-0.5 text-xs font-extrabold ${m.status === 'calling' ? 'animate-pulse bg-orange-500 text-white' : 'bg-white/80'}`}>{STATUS_LABEL[m.status]}{m.category ? ` ・${m.category}` : ''}</span>
         <span className="flex-1" />
         {fav && <FavStar on={on} onToggle={() => fav.toggleMatch(m.id)} label="この試合" />}
       </div>

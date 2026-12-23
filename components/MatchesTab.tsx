@@ -6,7 +6,7 @@ import { autoAssignCourts } from '@/lib/bracket';
 import { lineOf, matchResultText, roundTitle, STATUS_LABEL } from '@/lib/matchOps';
 import type { Board } from './useBoard';
 
-const STATUS_CLS = { wait: '', live: 'badge-live', review: 'badge-draft', done: '' } as const;
+const STATUS_CLS = { wait: '', calling: 'badge-call', live: 'badge-live', review: 'badge-draft', done: '' } as const;
 
 export function MatchesTab({ t, board, onOpen }: { t: Tournament; board: Board; onOpen(id: string): void }) {
   const [filter, setFilter] = useState<'all' | 'live' | 'todo' | 'done' | 'pending'>('all');
@@ -27,7 +27,7 @@ export function MatchesTab({ t, board, onOpen }: { t: Tournament; board: Board; 
 
   const list = board.matches.filter((m) => {
     if (filter === 'live') return m.status === 'live' || m.status === 'review';
-    if (filter === 'todo') return m.status === 'wait';
+    if (filter === 'todo') return (m.status === 'wait' || m.status === 'calling');
     if (filter === 'done') return m.status === 'done';
     if (filter === 'pending') return (pendingBy.get(m.id) ?? 0) > 0;
     return true;
