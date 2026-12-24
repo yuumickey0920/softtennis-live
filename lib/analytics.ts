@@ -19,7 +19,18 @@ export interface SideStats {
   keepGames: Rate;
   /** ブレーク(相手のサービスゲームを取った)率 */
   breakGames: Rate;
-  players: { name: string; servePts: Rate; receivePts: Rate }[];
+  players: { id: string; name: string; servePts: Rate; receivePts: Rate; receiveDeuce: Rate; receiveAd: Rate }[];
+  /** サイド別(デュース/アド)のペア成績 */
+  courts: { D: { serve: Rate; receive: Rate }; A: { serve: Rate; receive: Rate } };
+}
+
+export interface GameStat {
+  game: number;
+  isFinal: boolean;
+  /** そのゲームのサービス開始ペア */
+  server: Side;
+  A: { serve: Rate; receive: Rate };
+  B: { serve: Rate; receive: Rate };
 }
 
 export interface Analytics {
@@ -28,49 +39,87 @@ export interface Analytics {
   B: SideStats;
   /** P1.. ごとの累計ポイント */
   series: { n: number; a: number; b: number; diff: number }[];
+  /** ゲームごとのサーブ/レシーブ成績(記録された実際のサーバー・レシーバーから集計) */
+  perGame: GameStat[];
 }
 
 /**
- * レシーブ選手の推定: エンジンはペア単位でレシーブ側を持つため、個人は次の仮定で割り当てる。
- * 「レシーブ側ペアの1人目が、そのペアの最初のレシーブゲームで奇数ポイント(右ボックス)を受け、
- *  レシーブゲームごとに右/左の担当を入れ替える」
+ * ポイント履歴(score_log)から集計する。サーバー/レシーバーは記録された実際の選手(serverId/receiverId)を使う。
+ * 旧形式の履歴(serverId なし)だけは従来の推定(サーバー名・レシーバーは奇数/偶数ポイント仮定)で補う。
+ * Undo・得点修正後は score_log 自体が再生成されるため、ここは常に最新の確定状態から再集計される。
  */
 export function analyze(log: PointRecord[], players?: Record<Side, string[]>): Analytics {
-  const recvIndexByGame = new Map<string, number>();
+  const legacyRecv = new Map<string, number>();
   const turn: Record<Side, number> = { A: 0, B: 0 };
-  log.forEach((p) => {
-    const rcv = other(p.server);
-    const k = `${p.game}:${rcv}`;
-    if (!recvIndexByGame.has(k)) recvIndexByGame.set(k, turn[rcv]++);
-  });
-  const recvName = (p: PointRecord): string => {
+  const legacy = log.some((p) => !p.serverId);
+  if (legacy) {
+    log.forEach((p) => {
+      const rcv = other(p.server);
+      const k = `${p.game}:${rcv}`;
+      if (!legacyRecv.has(k)) legacyRecv.set(k, turn[rcv]++);
+    });
+  }
+  const idxOfName = (side: Side, name: string): number => Math.max(0, (players?.[side] ?? []).indexOf(name));
+  const srvId = (p: PointRecord): string => p.serverId ?? `${p.server}${idxOfName(p.server, p.serverName) + 1}`;
+  const rcvId = (p: PointRecord): string => {
+    if (p.receiverId) return p.receiverId;
     const rcv = other(p.server);
     const names = players?.[rcv] ?? [];
-    if (names.length < 2) return names[0] ?? p.receiverName;
-    const idx = (p.gp - 1 + (recvIndexByGame.get(`${p.game}:${rcv}`) ?? 0)) % 2;
-    return names[idx];
+    if (names.length < 2) return `${rcv}1`;
+    return `${rcv}${((p.gp - 1 + (legacyRecv.get(`${p.game}:${rcv}`) ?? 0)) % 2) + 1}`;
   };
-  const init = () => ({ sw: 0, st: 0, rw: 0, rt: 0, kw: 0, kt: 0, bw: 0, bt: 0, pl: new Map<string, { sw: number; st: number; rw: number; rt: number }>() });
+  const nameOfId = (id: string): string => {
+    const s = id[0] as Side;
+    const i = Number(id.slice(1)) - 1;
+    return players?.[s]?.[i] || id;
+  };
+  type PAcc = { sw: number; st: number; rw: number; rt: number; dw: number; dt: number; aw: number; at: number };
+  const init = () => ({
+    sw: 0, st: 0, rw: 0, rt: 0, kw: 0, kt: 0, bw: 0, bt: 0,
+    c: { D: { sw: 0, st: 0, rw: 0, rt: 0 }, A: { sw: 0, st: 0, rw: 0, rt: 0 } },
+    pl: new Map<string, PAcc>(),
+  });
   const acc: Record<Side, ReturnType<typeof init>> = { A: init(), B: init() };
-  const pl = (s: Side, name: string) => {
-    const k = name || '(不明)';
-    if (!acc[s].pl.has(k)) acc[s].pl.set(k, { sw: 0, st: 0, rw: 0, rt: 0 });
-    return acc[s].pl.get(k)!;
+  const pl = (s: Side, id: string): PAcc => {
+    if (!acc[s].pl.has(id)) acc[s].pl.set(id, { sw: 0, st: 0, rw: 0, rt: 0, dw: 0, dt: 0, aw: 0, at: 0 });
+    return acc[s].pl.get(id)!;
   };
+  const gm = new Map<number, { isFinal: boolean; server: Side; A: { sw: number; st: number; rw: number; rt: number }; B: { sw: number; st: number; rw: number; rt: number } }>();
   log.forEach((p) => {
     const srv = p.server;
     const rcv = other(srv);
     const srvWon = p.scorer === srv;
+    const court: 'D' | 'A' = p.court ?? (p.gp % 2 === 1 ? 'D' : 'A'); // gp は打った後の本数(1点目=デュース)
     acc[srv].st++;
     acc[rcv].rt++;
-    if (srvWon) acc[srv].sw++;
-    else acc[rcv].rw++;
-    const ps = pl(srv, p.serverName);
+    acc[srv].c[court].st++;
+    acc[rcv].c[court].rt++;
+    if (srvWon) {
+      acc[srv].sw++;
+      acc[srv].c[court].sw++;
+    } else {
+      acc[rcv].rw++;
+      acc[rcv].c[court].rw++;
+    }
+    const ps = pl(srv, srvId(p));
     ps.st++;
     if (srvWon) ps.sw++;
-    const pr = pl(rcv, recvName(p));
+    const pr = pl(rcv, rcvId(p));
     pr.rt++;
     if (!srvWon) pr.rw++;
+    if (court === 'D') {
+      pr.dt++;
+      if (!srvWon) pr.dw++;
+    } else {
+      pr.at++;
+      if (!srvWon) pr.aw++;
+    }
+    let g = gm.get(p.game);
+    if (!g) gm.set(p.game, (g = { isFinal: p.isFinal, server: srv, A: { sw: 0, st: 0, rw: 0, rt: 0 }, B: { sw: 0, st: 0, rw: 0, rt: 0 } }));
+    g[srv].st++;
+    g[rcv].rt++;
+    if (srvWon) g[srv].sw++;
+    else g[rcv].rw++;
     // ゲーム終了: そのゲームのサーバー(ファイナルは開始時サーバー)で判定
     if (p.gameWon) {
       const gs = gameServerOf(log, p.game);
@@ -86,13 +135,26 @@ export function analyze(log: PointRecord[], players?: Record<Side, string[]>): A
     receivePts: rate(acc[s].rw, acc[s].rt),
     keepGames: rate(acc[s].kw, acc[s].kt),
     breakGames: rate(acc[s].bw, acc[s].bt),
-    players: [...acc[s].pl.entries()].map(([name, v]) => ({ name, servePts: rate(v.sw, v.st), receivePts: rate(v.rw, v.rt) })),
+    players: [...acc[s].pl.entries()]
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([id, v]) => ({ id, name: nameOfId(id), servePts: rate(v.sw, v.st), receivePts: rate(v.rw, v.rt), receiveDeuce: rate(v.dw, v.dt), receiveAd: rate(v.aw, v.at) })),
+    courts: {
+      D: { serve: rate(acc[s].c.D.sw, acc[s].c.D.st), receive: rate(acc[s].c.D.rw, acc[s].c.D.rt) },
+      A: { serve: rate(acc[s].c.A.sw, acc[s].c.A.st), receive: rate(acc[s].c.A.rw, acc[s].c.A.rt) },
+    },
   });
   return {
     hasData: log.length > 0,
     A: side('A'),
     B: side('B'),
     series: log.map((p) => ({ n: p.n, a: p.totalA, b: p.totalB, diff: p.totalA - p.totalB })),
+    perGame: [...gm.entries()].map(([game, g]) => ({
+      game,
+      isFinal: g.isFinal,
+      server: g.server,
+      A: { serve: rate(g.A.sw, g.A.st), receive: rate(g.A.rw, g.A.rt) },
+      B: { serve: rate(g.B.sw, g.B.st), receive: rate(g.B.rw, g.B.rt) },
+    })),
   };
 }
 

@@ -54,7 +54,8 @@ export function ScoreBoard({ st }: { st: MatchState }) {
       {row('B')}
       {!st.finished && (
         <p className="text-sm text-slate-700">
-          サーバー: <b>{c.serverName}</b>({c.server}側)　→　レシーバー: <b>{c.receiverName}</b>({c.receiver}側)
+          <span data-testid="cur-server">現在のサーバー: <b>{c.serverId}:{c.serverName}</b></span>　→　<span data-testid="cur-receiver">レシーバー: <b>{c.receiverId}:{c.receiverName}</b></span>　
+          <span data-testid="cur-court">打つサイド: <b>{c.court === 'D' ? 'デュースサイド(右)' : 'アドバンテージサイド(左)'}</b></span>
         </p>
       )}
     </div>

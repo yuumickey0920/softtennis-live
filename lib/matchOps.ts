@@ -43,8 +43,13 @@ export const cfgOf = (m: Pick<Match, 'game_format' | 'final_points'>): EngineCon
   finalPoints: m.final_points === 4 ? 4 : 7,
 });
 
-export const tossOf = (m: Pick<Match, 'first_server' | 'side_pair'>): Toss | null =>
-  m.first_server && m.side_pair ? { firstServer: m.first_server, sidePair: m.side_pair } : null;
+export const tossOf = (m: Pick<Match, 'first_server' | 'side_pair'> & Partial<Pick<Match, 'serve_cfg'>>): Toss | null =>
+  m.first_server && m.side_pair
+    ? { firstServer: m.first_server, sidePair: m.side_pair, ...(m.serve_cfg?.order ? { order: m.serve_cfg.order } : {}), ...(m.serve_cfg?.receivers ? { receivers: m.serve_cfg.receivers } : {}) }
+    : null;
+
+/** トス(サーブ順・レシーバー指定を含む)を保存用の serve_cfg に変換 */
+export const serveCfgOf = (t: Toss): Match['serve_cfg'] => (t.order || t.receivers ? { order: t.order ?? {}, receivers: t.receivers ?? {} } : null);
 
 /** 保存済みの得点履歴から現在の状態を復元(トス未設定なら null) */
 export function stateOf(m: Match, map: EntryMap): MatchState | null {
@@ -63,6 +68,7 @@ export function scorePatch(m: Match, st: MatchState, now: Date): MatchPatch {
     games_b: st.gamesB,
     points_a: st.current.ptsA,
     points_b: st.current.ptsB,
+    serve_cfg: serveCfgOf(st.toss),
     status: st.finished ? 'review' : st.pointNo > 0 ? 'live' : 'wait',
     finish_reason: 'normal',
     input_mode: 'umpire',

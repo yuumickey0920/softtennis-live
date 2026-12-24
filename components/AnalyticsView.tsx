@@ -83,17 +83,35 @@ export function AnalyticsView({ m, map }: { m: Match; map: EntryMap }) {
               <div key={s} className="overflow-x-auto">
                 <p className="mb-1 text-sm font-bold" style={{ color: s === 'A' ? A_COLOR : B_COLOR }}>{s === 'A' ? nameA : nameB}</p>
                 <table className="w-full min-w-[320px] text-xs">
-                  <thead className="bg-slate-100 text-slate-600"><tr><th className="p-1 text-left">選手</th><th className="p-1">サーブポイント獲得率</th><th className="p-1">レシーブポイント獲得率</th></tr></thead>
+                  <thead className="bg-slate-100 text-slate-600"><tr><th className="p-1 text-left">選手</th><th className="p-1">サーブポイント獲得率</th><th className="p-1">レシーブポイント獲得率</th><th className="p-1">レシーブ(デュース)</th><th className="p-1">レシーブ(アド)</th></tr></thead>
                   <tbody>
-                    <tr className="border-b border-slate-100 font-bold"><td className="p-1">ペア全体</td><td className="p-1 text-center tabular-nums">{fmtRate(an[s].servePts)}</td><td className="p-1 text-center tabular-nums">{fmtRate(an[s].receivePts)}</td></tr>
+                    <tr className="border-b border-slate-100 font-bold"><td className="p-1">ペア全体</td><td className="p-1 text-center tabular-nums">{fmtRate(an[s].servePts)}</td><td className="p-1 text-center tabular-nums">{fmtRate(an[s].receivePts)}</td><td className="p-1 text-center tabular-nums">{fmtRate(an[s].courts.D.receive)}</td><td className="p-1 text-center tabular-nums">{fmtRate(an[s].courts.A.receive)}</td></tr>
                     {an[s].players.map((p) => (
-                      <tr key={p.name} className="border-b border-slate-100"><td className="p-1">{p.name}</td><td className="p-1 text-center tabular-nums">{fmtRate(p.servePts)}</td><td className="p-1 text-center tabular-nums">{fmtRate(p.receivePts)}</td></tr>
+                      <tr key={p.id} className="border-b border-slate-100"><td className="p-1">{p.id}:{p.name === p.id ? '' : p.name}</td><td className="p-1 text-center tabular-nums">{fmtRate(p.servePts)}</td><td className="p-1 text-center tabular-nums">{fmtRate(p.receivePts)}</td><td className="p-1 text-center tabular-nums">{fmtRate(p.receiveDeuce)}</td><td className="p-1 text-center tabular-nums">{fmtRate(p.receiveAd)}</td></tr>
                     ))}
                   </tbody>
                 </table>
               </div>
             ))}
-            <p className="text-[11px] text-slate-500">サーブは各ペアの1人目から交互に打つ前提、レシーブ選手はレシーブ側ペアの1人目が奇数ポイントを受けレシーブゲームごとに入れ替わる前提での推定値です。</p>
+            <p className="text-[11px] text-slate-500">審判入力で記録した実際のサーバー・レシーバー(2ポイントごとのペア内交代、ゲームごとのレシーバー指定)から集計しています。以前の形式の履歴は推定値です。</p>
+          </section>
+
+          <section className="card space-y-2">
+            <h2 className="text-base font-extrabold">ゲーム別のサーブ・レシーブ</h2>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[420px] text-center text-xs" data-testid="pergame">
+                <thead className="bg-slate-100 text-slate-600"><tr><th className="p-1">ゲーム</th><th className="p-1">サービス開始</th><th className="p-1">A サーブ/レシーブ</th><th className="p-1">B サーブ/レシーブ</th></tr></thead>
+                <tbody>
+                  {an.perGame.map((g) => (
+                    <tr key={g.game} className="border-b border-slate-100">
+                      <td className="p-1">第{g.game}{g.isFinal ? '(F)' : ''}</td><td className="p-1">{g.server}</td>
+                      <td className="p-1 tabular-nums">{fmtRate(g.A.serve)} / {fmtRate(g.A.receive)}</td>
+                      <td className="p-1 tabular-nums">{fmtRate(g.B.serve)} / {fmtRate(g.B.receive)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </section>
 
           <section className="card space-y-4">
@@ -118,7 +136,7 @@ export function AnalyticsView({ m, map }: { m: Match; map: EntryMap }) {
                     <td className="p-1 text-slate-500">P{p.n}</td><td className="p-1 text-slate-500">{p.gp}</td>
                     <td className={`p-1 font-bold ${p.scorer === 'A' ? 'text-brand' : ''}`}>{p.scoreA}</td>
                     <td className={`p-1 font-bold ${p.scorer === 'B' ? 'text-accent' : ''}`}>{p.scoreB}</td>
-                    <td className="p-1 text-left">{p.serverName || p.server} → {p.receiverName || p.receiver}</td>
+                    <td className="p-1 text-left">{p.serverId ?? p.server}:{p.serverName || p.server} → {p.receiverId ?? p.receiver}:{p.receiverName || p.receiver}{p.court ? `(${p.court === 'D' ? 'デュース' : 'アド'})` : ''}</td>
                   </tr>
                 ))}
               </tbody>

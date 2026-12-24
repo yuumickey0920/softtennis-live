@@ -256,6 +256,13 @@ export interface Match {
   orders: Orders | null;
   /** 棄権(R)などの理由メモ(体調不良・遅刻 など) */
   finish_note: string;
+  /** サーブ順・レシーバー指定: {order:{A:0|1,B:0|1}, receivers:{"ゲーム番号":{A?,B?}}} */
+  serve_cfg: ServeCfg | null;
+}
+
+export interface ServeCfg {
+  order?: Partial<Record<Side, 0 | 1>>;
+  receivers?: Record<string, Partial<Record<Side, 0 | 1>>>;
 }
 
 export type DrawKind = 'main' | 'consolation' | 'league';

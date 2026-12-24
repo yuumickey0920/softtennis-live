@@ -2,9 +2,10 @@
 
 import { useMemo, useState } from 'react';
 import type { Match } from '@/lib/types';
-import { addPoint, rebuild, undo, type Side } from '@/lib/tennisEngine';
-import { namesOf, scorePatch, stateOf } from '@/lib/matchOps';
+import { addPoint, rebuild, undo, type PIdx, type Side, type Toss } from '@/lib/tennisEngine';
+import { namesOf, scorePatch, serveCfgOf, stateOf } from '@/lib/matchOps';
 import { ScoreBoard } from './ScoreBoard';
+import { OrderPicker, ServeSetup } from './ServeSetup';
 import { SubstitutionBox } from './SubstitutionBox';
 import type { Board } from './useBoard';
 
@@ -27,6 +28,7 @@ export function UmpirePanel({ match, board, onFinalize, onReopen, practice, onSw
   const names = namesOf(match, board.entryMap);
   const [firstServer, setFirst] = useState<Side | null>(match.first_server);
   const [sidePair, setSide] = useState<Side | null>(match.side_pair);
+  const [orderSel, setOrderSel] = useState<Record<Side, PIdx>>({ A: match.serve_cfg?.order?.A ?? 0, B: match.serve_cfg?.order?.B ?? 0 });
   const [editToss, setEditToss] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -47,8 +49,13 @@ export function UmpirePanel({ match, board, onFinalize, onReopen, practice, onSw
 
   const saveToss = () => {
     if (!firstServer || !sidePair) return;
-    const toss = { firstServer, sidePair };
-    let patch: Parameters<Board['patchMatch']>[1] = { first_server: firstServer, side_pair: sidePair };
+    // ペアの1番手は、そのペアがサーブを打った後はロック(ロック済みは現在値を維持)
+    const order = {
+      A: st?.orderLocked.A ? st.serveOrder.A : orderSel.A,
+      B: st?.orderLocked.B ? st.serveOrder.B : orderSel.B,
+    };
+    const toss: Toss = { ...(st?.toss ?? {}), firstServer, sidePair, order };
+    let patch: Parameters<Board['patchMatch']>[1] = { first_server: firstServer, side_pair: sidePair, serve_cfg: serveCfgOf(toss) };
     if (st && st.pointNo > 0) {
       const ns = rebuild(st, { toss });
       patch = { ...patch, ...scorePatch(match, ns, new Date()) };
@@ -86,6 +93,8 @@ export function UmpirePanel({ match, board, onFinalize, onReopen, practice, onSw
             ))}
           </div>
         </fieldset>
+        <OrderPicker names={names} value={st ? { A: st.orderLocked.A ? st.serveOrder.A : orderSel.A, B: st.orderLocked.B ? st.serveOrder.B : orderSel.B } : orderSel} onChange={(s, v) => { if (!st?.orderLocked[s]) setOrderSel((o) => ({ ...o, [s]: v })); }} />
+        <p className="text-xs text-slate-500">サーブ順はそのペアが最初のサーブを打った後は変更できません(試合終了まで固定)。レシーバーは各ゲームの1点目の前に指定できます(未指定はA1/B1)。</p>
         <div className="flex gap-2">
           <button className="btn btn-primary" disabled={!firstServer || !sidePair} onClick={() => {
             if (st && st.pointNo > 0 && !window.confirm('サーブ側を変更すると、入力済みポイントのサーバー表示・履歴が再計算されます。よろしいですか?')) return;
@@ -124,6 +133,12 @@ export function UmpirePanel({ match, board, onFinalize, onReopen, practice, onSw
       </div>
 
       <ScoreBoard st={st} />
+      {match.status !== 'done' && (
+        <ServeSetup st={st} onToss={(toss) => {
+          const ns = rebuild(st, { toss });
+          void board.patchMatch(match.id, { serve_cfg: serveCfgOf(toss), ...(st.pointNo > 0 ? scorePatch(match, ns, new Date()) : {}) });
+        }} />
+      )}
 
       {match.status !== 'done' && (
         <div className="grid grid-cols-2 gap-3">
@@ -172,7 +187,7 @@ export function UmpirePanel({ match, board, onFinalize, onReopen, practice, onSw
           <div className="overflow-x-auto rounded-lg border border-slate-200">
             <table className="w-full min-w-[560px] border-collapse text-xs">
               <thead className="bg-slate-100 text-left">
-                <tr>{['通算', 'ゲーム', '得点', 'サーバー→レシーバー', 'ゲームスコア', 'ゲーム数', '累計'].map((h) => <th key={h} className="px-2 py-1.5">{h}</th>)}</tr>
+                <tr>{['通算', 'ゲーム', '得点', 'サーバー→レシーバー(サイド)', 'ゲームスコア', 'ゲーム数', '累計'].map((h) => <th key={h} className="px-2 py-1.5">{h}</th>)}</tr>
               </thead>
               <tbody>
                 {rows.map((r) => (
@@ -180,7 +195,7 @@ export function UmpirePanel({ match, board, onFinalize, onReopen, practice, onSw
                     <td className="px-2 py-1 font-bold">P{r.n}</td>
                     <td className="px-2 py-1">{r.game}{r.isFinal ? '(F)' : ''}-{r.gp}</td>
                     <td className="px-2 py-1 font-bold">{r.scorer}{r.gameWon ? ' ★G' : ''}</td>
-                    <td className="px-2 py-1">{r.server}:{r.serverName} → {r.receiver}:{r.receiverName}</td>
+                    <td className="px-2 py-1">{r.serverId}:{r.serverName} → {r.receiverId}:{r.receiverName}({r.court === 'D' ? 'デュース' : 'アド'})</td>
                     <td className="px-2 py-1 tabular-nums">{r.scoreA}-{r.scoreB}{r.changeSides ? ' ⇄' : ''}</td>
                     <td className="px-2 py-1 tabular-nums">{r.gamesA}-{r.gamesB}</td>
                     <td className="px-2 py-1 tabular-nums">{r.totalA}-{r.totalB}</td>

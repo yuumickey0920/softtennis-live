@@ -8,7 +8,13 @@
 //      通常ゲーム … ゲームごとに交代(奇数ゲーム=最初のサーバー側 / 偶数ゲーム=相手側)
 //      ファイナル … そのゲームのサーバー側から開始し、2ポイントごとに交代 (floor(ゲーム内合計/2) % 2)
 //  ・チェンジサイズ: 通常ゲーム=奇数ゲーム終了時(1,3,5,7…) / ファイナル=ゲーム内合計が 2,6,10,14…(合計%4===2)
-//  ・サービスを打つ選手: 各ペアのサービス番(通常ゲーム1回/ファイナルの2ポイント単位)ごとに2人が交互。最初は players[0]。
+//  ・サービスを打つ選手: ペア内の「最初のサーバー(1番手)」は試合前に選ぶ(Toss.order)。
+//      通常ゲーム … サービスゲーム内で2ポイントごとにペア内交代(1-2点目=1番手, 3-4点目=2番手, …デュース以降も継続)。次のサービスゲームは再び1番手から。
+//      ファイナル … 最初のサーバーペア = 直前ゲームでサービスを打ったペアの反対。2ポイントごとに
+//        (前ゲームがAのサービス)B1→A1→B2→A2→B1… (前ゲームがBのサービス)A1→B1→A2→B2→A1…(1/2はペア内の確定順)
+//  ・レシーバー: ゲームごとに受けるペアの選手を指定(Toss.receivers[ゲーム番号])。未指定は players[0](A1/B1)。
+//      指定した選手がデュースサイド(ゲーム内の打つ前の合計ポイントが偶数)を受け、パートナーがアドバンテージサイドを受ける。
+//  ・ロック: ペアの1番手はそのペアの最初のサーブ開始後は変更不可。レシーバーはそのゲームの1点目以降は変更不可(次ゲームで再指定可)。
 //
 // 状態は「得点した側の列(points)」からの再生(replay)で常に導出する。
 // そのため Undo は末尾の1点を除いて再生するだけで、履歴・サーブ・ゲーム数がすべて整合する。
@@ -30,7 +36,12 @@ export interface Toss {
   firstServer: Side;
   /** サイドを選択したペア */
   sidePair: Side;
+  /** ペアごとの最初のサーバー(0=選手1 / 1=選手2)。未指定は0 */
+  order?: Partial<Record<Side, PIdx>>;
+  /** ゲーム番号ごとのレシーバー指定(そのゲームで受ける選手の最初の人=デュースサイド)。未指定は0(A1/B1) */
+  receivers?: Record<string, Partial<Record<Side, PIdx>>>;
 }
+export type PIdx = 0 | 1;
 
 export interface PairNames {
   /** ペア表示名(例: 山田・鈴木) */
@@ -62,6 +73,11 @@ export interface PointRecord {
   receiver: Side;
   serverName: string;
   receiverName: string;
+  /** 実際のサーバー/レシーバー選手のID(A1/A2/B1/B2) */
+  serverId: string;
+  receiverId: string;
+  /** 打つ前の合計ポイントが偶数ならデュースサイド('D')、奇数ならアドバンテージサイド('A') */
+  court: 'D' | 'A';
   /** この1点を取った直後のゲームスコア表示(0,1,2,3,G / DEUCE / AD / ファイナルは数字) */
   scoreA: string;
   scoreB: string;
@@ -102,6 +118,14 @@ export interface CurrentGame {
   receiver: Side;
   serverName: string;
   receiverName: string;
+  serverId: string;
+  receiverId: string;
+  /** 次の1点を打つサイド(デュース/アド) */
+  court: 'D' | 'A';
+  /** 各ペアが「デュースサイドを受ける選手」(0/1)。このゲームでの有効値 */
+  recvFirst: Record<Side, PIdx>;
+  /** このゲームでレシーバーが明示指定されているか */
+  recvExplicit: Record<Side, boolean>;
   /** このゲームの先取ポイント(通常4 / ファイナルは設定値) */
   target: number;
 }
@@ -131,6 +155,11 @@ export interface MatchState {
   swaps: number;
   /** サイド選択ペアが現在「選んだサイド側」にいるか(false なら反対側) */
   onChosenSide: Record<Side, boolean>;
+  /** ペアの1番手(確定順)。lockedがtrueなら変更不可 */
+  serveOrder: Record<Side, PIdx>;
+  orderLocked: Record<Side, boolean>;
+  /** 現ゲームのレシーバー指定がロック済み(1点目以降) */
+  receiverLocked: boolean;
 }
 
 // ───────────────────────── 基本ヘルパー ─────────────────────────
@@ -184,10 +213,60 @@ function serverPlayer(names: Names, side: Side, idx: number): string {
   const p = names[side].players;
   return p[idx] || names[side].pair || `ペア${side}`;
 }
-function pairName(names: Names, side: Side): string {
-  return names[side].pair || names[side].players.filter(Boolean).join('・') || `ペア${side}`;
+/** シングルス(選手1名)かどうか。選手名未登録はダブルス扱い */
+const isSingles = (names: Names, side: Side): boolean => names[side].players.filter(Boolean).length === 1;
+const pid = (side: Side, idx: number) => `${side}${idx + 1}`;
+
+/** ゲーム内の打つ前の合計ポイント gp(0始まり)での サーバー側・サーバー選手index */
+export function serveAt(
+  firstServer: Side,
+  gameNo: number,
+  isFinal: boolean,
+  gp: number,
+  order: Partial<Record<Side, PIdx>> | undefined,
+  singles: Record<Side, boolean> = { A: false, B: false },
+): { side: Side; idx: PIdx } {
+  const k = Math.floor(gp / 2);
+  const base = gameServer(firstServer, gameNo);
+  let side: Side;
+  let turn: number; // そのペアの何番目の2点ブロックか(0始まり)
+  if (isFinal) {
+    side = k % 2 === 0 ? base : other(base);
+    turn = Math.floor(k / 2);
+  } else {
+    side = base;
+    turn = k;
+  }
+  const first = order?.[side] ?? 0;
+  const idx = (singles[side] ? 0 : (first + turn) % 2) as PIdx;
+  return { side, idx };
 }
 
+/** 受ける選手index。firstRecv=デュースサイドを受ける選手 */
+export function receiveIdx(firstRecv: PIdx, gp: number, single = false): PIdx {
+  if (single) return 0;
+  return (gp % 2 === 0 ? firstRecv : 1 - firstRecv) as PIdx;
+}
+
+const recvChoice = (toss: Toss, gameNo: number, side: Side): { v: PIdx; explicit: boolean } => {
+  const r = toss.receivers?.[String(gameNo)]?.[side];
+  return r === 0 || r === 1 ? { v: r, explicit: true } : { v: 0, explicit: false };
+};
+
+// ── ロック付きの設定変更(UI・ロジック共通。変更不可なら null) ──
+/** ペアの最初のサーバー変更が可能か(そのペアがサーブを1点でも打ったら不可) */
+export const canSetOrder = (st: MatchState, side: Side): boolean => !st.orderLocked[side] && !st.finished;
+export function setServeOrder(st: MatchState, side: Side, first: PIdx): Toss | null {
+  if (!canSetOrder(st, side)) return null;
+  return { ...st.toss, order: { ...st.toss.order, [side]: first } };
+}
+/** 現ゲームのレシーバー指定が可能か(ゲームの1点目を打つ前のみ) */
+export const canSetReceiver = (st: MatchState): boolean => !st.receiverLocked && !st.finished;
+export function setReceiver(st: MatchState, side: Side, first: PIdx): Toss | null {
+  if (!canSetReceiver(st)) return null;
+  const k = String(st.current.no);
+  return { ...st.toss, receivers: { ...st.toss.receivers, [k]: { ...st.toss.receivers?.[k], [side]: first } } };
+}
 export const EMPTY_NAMES: Names = { A: { pair: '', players: [] }, B: { pair: '', players: [] } };
 
 // ───────────────────────── 再生(状態の導出) ─────────────────────────
@@ -204,8 +283,8 @@ export function replay(cfg: EngineConfig, toss: Toss, names: Names, points: Scor
   let finished = false;
   let winner: Side | null = null;
   let swaps = 0;
-  const turns: Record<Side, number> = { A: 0, B: 0 };
-  let curKey = '';
+  const singles: Record<Side, boolean> = { A: isSingles(names, 'A'), B: isSingles(names, 'B') };
+  const served: Record<Side, boolean> = { A: false, B: false };
   const games: GameResult[] = [];
   const history: PointRecord[] = [];
   const used: Scored[] = [];
@@ -214,13 +293,12 @@ export function replay(cfg: EngineConfig, toss: Toss, names: Names, points: Scor
     if (finished) break; // 決着後の入力は無視
     const isFinal = isFinalGame(cfg, gamesA, gamesB);
     const gp = pa + pb;
-    const server = serverAt(toss.firstServer, gameNo, isFinal, gp);
-    const key = isFinal ? `${gameNo}:${Math.floor(gp / 2)}` : `${gameNo}`;
-    if (key !== curKey) {
-      curKey = key;
-      turns[server] += 1;
-    }
-    const idx = (turns[server] - 1) % 2;
+    const sv = serveAt(toss.firstServer, gameNo, isFinal, gp, toss.order, singles);
+    const server = sv.side;
+    const idx = sv.idx;
+    served[server] = true;
+    const rcvSide = other(server);
+    const ridx = receiveIdx(recvChoice(toss, gameNo, rcvSide).v, gp, singles[rcvSide]);
 
     if (pt.side === 'A') {
       pa += 1;
@@ -267,7 +345,10 @@ export function replay(cfg: EngineConfig, toss: Toss, names: Names, points: Scor
       server,
       receiver: other(server),
       serverName: serverPlayer(names, server, idx),
-      receiverName: pairName(names, other(server)),
+      receiverName: serverPlayer(names, other(server), ridx),
+      serverId: pid(server, idx),
+      receiverId: pid(other(server), ridx),
+      court: gp % 2 === 0 ? 'D' : 'A',
       scoreA: labels.a,
       scoreB: labels.b,
       ptsA: recPa,
@@ -289,11 +370,13 @@ export function replay(cfg: EngineConfig, toss: Toss, names: Names, points: Scor
   const curFinal = finished ? (games[games.length - 1]?.final ?? false) : isFinalGame(cfg, gamesA, gamesB);
   const curNo = finished ? games.length : gameNo;
   const gp = pa + pb;
-  const curServer = serverAt(toss.firstServer, curNo, curFinal, gp);
-  // 次の1点を打つ選手(サービス番が切り替わる場合は次の番の選手)
-  const curKeyNext = curFinal ? `${curNo}:${Math.floor(gp / 2)}` : `${curNo}`;
-  const nextTurn = curKeyNext === curKey ? turns[curServer] : turns[curServer] + 1;
-  const curIdx = Math.max(0, nextTurn - 1) % 2;
+  const csv = serveAt(toss.firstServer, curNo, curFinal, gp, toss.order, singles);
+  const curServer = csv.side;
+  const curIdx = csv.idx;
+  const curRcv = other(curServer);
+  const rcA = recvChoice(toss, curNo, 'A');
+  const rcB = recvChoice(toss, curNo, 'B');
+  const curRidx = receiveIdx(curRcv === 'A' ? rcA.v : rcB.v, gp, singles[curRcv]);
   const target = curFinal ? cfg.finalPoints : 4;
   const curWinner = finished ? winner : null;
   const lab = gameLabels(pa, pb, curFinal, finished ? gameWinner(pa, pb, target) : null);
@@ -327,7 +410,12 @@ export function replay(cfg: EngineConfig, toss: Toss, names: Names, points: Scor
       server: curServer,
       receiver: other(curServer),
       serverName: serverPlayer(names, curServer, curIdx),
-      receiverName: pairName(names, other(curServer)),
+      receiverName: serverPlayer(names, curRcv, curRidx),
+      serverId: pid(curServer, curIdx),
+      receiverId: pid(curRcv, curRidx),
+      court: gp % 2 === 0 ? 'D' : 'A',
+      recvFirst: { A: rcA.v, B: rcB.v },
+      recvExplicit: { A: rcA.explicit, B: rcB.explicit },
       target,
     },
     totalA,
@@ -341,6 +429,9 @@ export function replay(cfg: EngineConfig, toss: Toss, names: Names, points: Scor
       A: toss.sidePair === 'A' ? swaps % 2 === 0 : swaps % 2 === 1,
       B: toss.sidePair === 'B' ? swaps % 2 === 0 : swaps % 2 === 1,
     },
+    serveOrder: { A: toss.order?.A ?? 0, B: toss.order?.B ?? 0 },
+    orderLocked: { A: served.A, B: served.B },
+    receiverLocked: gp > 0 || finished,
   };
 }
 

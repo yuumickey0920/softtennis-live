@@ -76,7 +76,7 @@ export function MatchModal({ t, m, map, fav, onClose, onAnalytics, children }: {
                       <td className="p-1 text-slate-500">{p.gp}</td>
                       <td className={`p-1 font-bold ${p.scorer === 'A' ? 'text-brand' : ''}`}>{p.scoreA}</td>
                       <td className={`p-1 font-bold ${p.scorer === 'B' ? 'text-accent' : ''}`}>{p.scoreB}</td>
-                      <td className="p-1 text-left">{p.serverName || p.server} → {p.receiverName || p.receiver}</td>
+                      <td className="p-1 text-left">{p.serverName || p.server} → {p.receiverName || p.receiver}{p.court ? `(${p.court === 'D' ? 'デュース' : 'アド'})` : ''}</td>
                     </tr>
                   ))}
                 </tbody>

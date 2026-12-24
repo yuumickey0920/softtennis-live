@@ -53,6 +53,7 @@ export function newMatch(tournamentId: string, p: Partial<Match> & { round_no: n
     pair_b: null,
     orders: null,
     finish_note: '',
+    serve_cfg: null,
     ...p,
   };
 }
@@ -142,7 +143,7 @@ export function autoAssignCourts(matches: Match[], venues: { id: string; courts:
 export function normalizeMatch(m: Match): Match {
   const d = newMatch(m.tournament_id, { round_no: m.round_no, slot: m.slot });
   const out = { ...d, ...m } as Match;
-  (['draw', 'kind', 'bye', 'next_id', 'next_slot', 'loser_next_id', 'loser_next_slot', 'parent_id', 'rubber_no', 'pair_a', 'pair_b', 'orders', 'finish_note'] as const).forEach((k) => {
+  (['draw', 'kind', 'bye', 'next_id', 'next_slot', 'loser_next_id', 'loser_next_slot', 'parent_id', 'rubber_no', 'pair_a', 'pair_b', 'orders', 'finish_note', 'serve_cfg'] as const).forEach((k) => {
     if (out[k] === undefined) (out as unknown as Record<string, unknown>)[k] = d[k];
   });
   return out;
