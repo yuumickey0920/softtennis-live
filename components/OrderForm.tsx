@@ -110,7 +110,10 @@ export function OrderForm() {
         <section className="space-y-3">
           <h1 className="text-lg font-extrabold">{view.team_name} のオーダー票</h1>
           {view.ties.length === 0 && <p className="card text-sm text-slate-600">提出できる対戦がまだありません。対戦相手が決まるとここに表示されます。</p>}
-          {view.ties.map((x) => (
+          {[...new Set(view.ties.map((x) => x.category))].map((cat) => (
+            <div key={cat || '-'} className="space-y-2" data-testid={`cat-${cat || 'none'}`}>
+              {(cat || new Set(view.ties.map((x) => x.category)).size > 1) && <h2 className="rounded-lg bg-brand-light px-3 py-1 text-sm font-extrabold text-brand-dark">{cat || '種別なし'}のオーダー票</h2>}
+              {view.ties.filter((x) => x.category === cat).map((x) => (
             <button key={x.tie_id} onClick={() => open(x)} data-testid="order-tie" className="card block w-full text-left hover:border-brand">
               <p className="font-bold">{x.draw ? `${x.draw} ` : ''}{x.round_label} 対 {x.opponent}</p>
               <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-600">
@@ -118,6 +121,8 @@ export function OrderForm() {
                 <span className={`badge ${x.status === 'submitted' ? 'badge-live' : x.status === 'returned' ? 'badge-draft' : ''}`}>{x.status === 'submitted' ? `提出済み ${x.own_hm}` : x.status === 'returned' ? '差し戻し(再提出してください)' : '未提出'}</span>
               </p>
             </button>
+              ))}
+            </div>
           ))}
           <button className="btn w-full" onClick={() => { setView(null); setCode(''); }}>別のチームで入りなおす</button>
         </section>
@@ -126,7 +131,7 @@ export function OrderForm() {
           <button className="btn btn-sm" onClick={() => { setTie(null); setDone(null); setErr(''); }}>← 対戦一覧</button>
           <div className="card space-y-1 text-sm">
             <p className="text-xs text-slate-500">ソフトテニスオーダー票(本部提出用)</p>
-            <p><b>種別</b> {catMark(tie.category) || tie.category || '—'}　<b>No.</b> {view.team_no ?? '—'}</p>
+            <p><b>種別</b> {catMark(tie.category) || tie.category || '—'}　<b>No.</b> {tie.team_no ?? view.team_no ?? '—'}</p>
             <p><b>チーム名</b> {view.team_name}</p>
             <p><b>第 {roundNo(tie.round_label)} 回戦</b>　対 <b>{tie.opponent}</b> 戦用</p>
             <p className="text-xs text-red-700">※対戦相手決定後10分以内に提出してください。</p>
@@ -135,7 +140,7 @@ export function OrderForm() {
           {tie.status === 'submitted' ? (
             <>
               <p role="status" className="notice border-green-200 bg-green-50 text-green-800" data-testid="order-submitted">提出済みです({tie.own_hm})。変更したい場合は本部に「差し戻し」を依頼してください。</p>
-              <OrderSheet head={{ category: catMark(tie.category), no: view.team_no, team: view.team_name, round: roundNo(tie.round_label), opponent: tie.opponent, hm: tie.own_hm }} specs={specs} payload={tie.own} className="border p-2 text-[11px]" />
+              <OrderSheet head={{ category: catMark(tie.category), no: tie.team_no ?? view.team_no, team: view.team_name, round: roundNo(tie.round_label), opponent: tie.opponent, hm: tie.own_hm }} specs={specs} payload={tie.own} className="border p-2 text-[11px]" />
             </>
           ) : (
             payload && (

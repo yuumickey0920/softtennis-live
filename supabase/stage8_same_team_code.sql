@@ -1,0 +1,5 @@
+-- 男子・女子など同じチーム名の複数エントリーは、オーダー用コードを共通にし、
+-- /order では同じコードで種別ごと(男子・女子)のオーダー票を表示する。
+-- 本番DBには適用済み(関数 gen_entry_code / order_team_list / order_team_submit を置き換え、既存の同名チームのコードを統一)。
+-- 内容は stage7_orders.sql の order_team_list / order_team_submit を「同名エントリー全体(ids)」を対象にする形へ変更したものです。
+-- 再適用が必要な場合は Supabase の migration 履歴「stage8_same_team_code」を参照してください。

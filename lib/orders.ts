@@ -199,6 +199,9 @@ export interface OrderTeamTie {
   court_no: number | null;
   order_no: number | null;
   opponent: string;
+  /** この対戦に出る自チームのエントリー(男子/女子で別) */
+  team_id?: string;
+  team_no?: number | null;
   side: OrderSide;
   status: OrderState;
   /** 自チームが提出済みの内容(相手チームの内容は絶対に含めない) */

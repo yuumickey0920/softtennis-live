@@ -62,7 +62,8 @@ await t.evaluate((tid)=>{const k='sugulive:local:v1';const x=JSON.parse(localSto
  const es=x.entries.filter(e=>e.tournament_id===tid).slice(0,4);es.forEach((e,i)=>{x.codes[e.id]=String(1111*(i+1)).padStart(4,'0');e.name='チーム'+'ABCD'[i];});
  x.matches=x.matches.filter(m=>m.tournament_id!==tid);
  const mk=(id,a,b,o)=>({id,tournament_id:tid,round_no:1,slot:o,round_label:'1回戦',venue_id:T.venues[0].id,court_no:1,order_no:o+1,day_no:1,entry_a:a.id,entry_b:b.id,umpire_id:null,status:'wait',game_format:7,final_points:7,games_a:0,games_b:0,points_a:0,points_b:0,winner_entry_id:null,finish_reason:'normal',input_mode:'umpire',games:[],score_log:[],started_at:null,ended_at:null,category:'男子',first_server:null,side_pair:null,chief_umpire:'',assistant_umpire:'',line_umpire:'',warnings:[],timeouts:[],winner_no:'',sign_confirmed:false,start_time:'',end_time:'',draw:'',kind:'main',next_id:null,next_slot:null,loser_next_id:null,loser_next_slot:null,bye:false,parent_id:null,rubber_no:null,pair_a:null,pair_b:null,orders:null,finish_note:''});
- x.matches.push(mk('tieA',es[0],es[1],0),mk('tieB',es[2],es[3],1));
+ const w={...es[0],id:'womenA',category:'女子'};x.entries.push(w);x.codes[w.id]=x.codes[es[0].id];
+ x.matches.push(mk('tieA',es[0],es[1],0),mk('tieB',es[2],es[3],1));const tc=mk('tieC',w,es[2],2);tc.category='女子';x.matches.push(tc);
  localStorage.setItem(k,JSON.stringify(x));},tid);
 await t.reload();await unlock(t);await nav('オーダー・帳票');
 await t.getByTestId('order-format').waitFor();
@@ -81,9 +82,10 @@ const o=await mk('/order?tournament='+tid);
 await o.locator('#od-name').fill('チームA');await o.locator('#od-code').fill('9999');await o.getByRole('button',{name:'確認して進む'}).click();
 ok(await o.getByRole('alert').innerText().then(x=>x.includes('違います')),'wrong code rejected');
 await o.locator('#od-code').fill('1111');await o.getByRole('button',{name:'確認して進む'}).click();
-await o.getByTestId('order-tie').waitFor();
-ok((await o.getByTestId('order-tie').count())===1,'team sees only own tie');
-await o.getByTestId('order-tie').click();
+await o.getByTestId('order-tie').first().waitFor();
+ok((await o.getByTestId('order-tie').count())===2,'team sees own ties of both categories (same code)');
+ok(await o.getByTestId('cat-女子').isVisible()&&await o.getByTestId('cat-男子').isVisible(),'men/women sections separated');
+await o.getByTestId('cat-男子').getByTestId('order-tie').click();
 ok((await o.locator('fieldset').count())===4,'4 slots drawn');
 ok((await o.locator('#n0_1').count())===1&&(await o.locator('#n1_1').count())===0,'doubles has 2 inputs, singles 1');
 await o.getByTestId('order-submit').click();
@@ -99,7 +101,7 @@ ok(/^\d\d:\d\d$/.test(d.orders[0].submitted_hm)&&d.orders[0].status==='submitted
 ok(d.matches.find(m=>m.id==='tieB').order_no===2+3,'later match shifted');
 // 別チームはtieAを提出できない / 提出済みは再提出不可
 const o2=await mk('/order?tournament='+tid);await o2.locator('#od-name').fill('チームC');await o2.locator('#od-code').fill('3333');await o2.getByRole('button',{name:'確認して進む'}).click();
-await o2.getByTestId('order-tie').waitFor();ok((await o2.getByTestId('order-tie').innerText()).includes('チームD'),'team C sees only its own tie (vs D)');
+await o2.getByTestId('order-tie').first().waitFor();ok((await o2.getByTestId('cat-男子').getByTestId('order-tie').innerText()).includes('チームD'),'team C sees only its own tie (vs D)');
 // 管理画面: 状況・差し戻し
 await t.reload();await unlock(t);await nav('オーダー・帳票');
 await t.getByTestId('order-status').waitFor();

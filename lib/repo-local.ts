@@ -128,6 +128,11 @@ function seedDemo(db: Db): void {
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 
 /** チーム名(正式名のみ)+4桁コードで本人確認 */
+function sameTeamIds(db: Db, tid: string, team: Entry): Set<string> {
+  const norm = (x: string) => x.replace(/[\s\u3000]/g, '');
+  return new Set(db.entries.filter((e) => e.tournament_id === tid && !e.withdrawn && norm(e.name) === norm(team.name)).map((e) => e.id));
+}
+
 function teamByCode(db: Db, tid: string, name: string, code: string): Entry | null {
   const norm = (x: string) => x.replace(/[\s\u3000]/g, '');
   const nm = norm(name);
@@ -356,7 +361,10 @@ export function createLocalRepository(): Repository {
       }));
       if (added.some((e) => !e.name)) throw new Error('名前が空のエントリーがあります');
       db.entries.push(...added);
-      added.forEach((e) => (db.codes[e.id] = String(Math.floor(Math.random() * 10000)).padStart(4, '0')));
+      added.forEach((e) => {
+        const same = db.entries.find((x) => x.id !== e.id && x.tournament_id === e.tournament_id && x.name.replace(/[\s\u3000]/g, '') === e.name.replace(/[\s\u3000]/g, '') && db.codes[x.id]);
+        db.codes[e.id] = same ? db.codes[same.id] : String(Math.floor(Math.random() * 10000)).padStart(4, '0');
+      });
       save(db);
       return clone(added);
     },
@@ -521,15 +529,17 @@ export function createLocalRepository(): Repository {
       if (!t || !isPublic(t) || !t.settings.order_open) return { ok: false, error: 'closed' };
       const team = teamByCode(db, tid, teamName, code);
       if (!team) return { ok: false, error: 'bad' };
-      const mine = db.matches.filter((m) => m.tournament_id === tid && !m.parent_id && !m.bye && (m.entry_a === team.id || m.entry_b === team.id) && m.entry_a && m.entry_b);
+      const ids = sameTeamIds(db, tid, team);
+      const mine = db.matches.filter((m) => m.tournament_id === tid && !m.parent_id && !m.bye && ((m.entry_a && ids.has(m.entry_a)) || (m.entry_b && ids.has(m.entry_b))) && m.entry_a && m.entry_b);
       const nameOf = (id: string | null) => db.entries.find((e) => e.id === id)?.name ?? '';
       const ties: OrderTeamTie[] = mine.map((m) => {
-        const side: OrderSide = m.entry_a === team.id ? 'A' : 'B';
+        const side: OrderSide = m.entry_a && ids.has(m.entry_a) ? 'A' : 'B';
+        const tid2 = (side === 'A' ? m.entry_a : m.entry_b) as string;
         const own = db.orders.find((o) => o.tie_id === m.id && o.side === side);
         const opp = db.orders.find((o) => o.tie_id === m.id && o.side !== side);
         return {
           tie_id: m.id, round_label: m.round_label, draw: m.draw, category: m.category, court_no: m.court_no, order_no: m.order_no,
-          opponent: nameOf(side === 'A' ? m.entry_b : m.entry_a), side, status: own?.status ?? 'none', own: own ? clone(own.payload) : null,
+          opponent: nameOf(side === 'A' ? m.entry_b : m.entry_a), team_id: tid2, team_no: db.entries.filter((e) => e.tournament_id === tid).findIndex((e) => e.id === tid2) + 1 || null, side, status: own?.status ?? 'none', own: own ? clone(own.payload) : null,
           own_hm: own?.submitted_hm ?? '', opponent_submitted: opp?.status === 'submitted',
         };
       });
@@ -544,8 +554,9 @@ export function createLocalRepository(): Repository {
       const team = teamByCode(db, tid, teamName, code);
       if (!team) return { ok: false, error: 'bad' };
       const tie = db.matches.find((m) => m.id === tieId && m.tournament_id === tid && !m.parent_id);
-      if (!tie || (tie.entry_a !== team.id && tie.entry_b !== team.id)) return { ok: false, error: 'notfound' };
-      const side: OrderSide = tie.entry_a === team.id ? 'A' : 'B';
+      const ids = sameTeamIds(db, tid, team);
+      if (!tie || !((tie.entry_a && ids.has(tie.entry_a)) || (tie.entry_b && ids.has(tie.entry_b)))) return { ok: false, error: 'notfound' };
+      const side: OrderSide = tie.entry_a && ids.has(tie.entry_a) ? 'A' : 'B';
       const cur = db.orders.find((o) => o.tie_id === tieId && o.side === side);
       if (cur && cur.status === 'submitted') return { ok: false, error: 'already' };
       if (orderLockedReason(db.matches.filter((m) => m.tournament_id === tid), tie)) return { ok: false, error: 'started' };
