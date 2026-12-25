@@ -2,7 +2,8 @@
 
 import { useState } from 'react';
 import type { Repository } from '@/lib/repository';
-import type { Tournament } from '@/lib/types';
+import type { MatchPatch, Tournament } from '@/lib/types';
+import { isTimeUp } from '@/lib/practice';
 import { checkResult, REASON_LABEL, type FinishReason, type ResultInput } from '@/lib/tennisEngine';
 import { cfgOf, clearResultPatch, finalizePatch, lineOf, resultPatch, roundTitle, STATUS_LABEL, stateOf } from '@/lib/matchOps';
 import { finishPlan, reopenPlan, type Change } from '@/lib/flow';
@@ -66,7 +67,9 @@ export function MatchConsole({ repo, t, board, matchId, onBack }: { repo: Reposi
   /** 確定の取り消し: 次の枠を空にして、審判入力なら結果確認中へ、それ以外はまっさらに戻す */
   const reopen = async () => {
     setErr('');
-    const self = match.input_mode === 'umpire' && match.score_log.length > 0 ? { status: 'review' as const } : clearResultPatch();
+    const self: MatchPatch = isTimeUp(match)
+      ? { status: match.score_log.length > 0 ? 'live' : 'wait', finish_note: '', winner_entry_id: null, end_time: '', ended_at: null }
+      : match.input_mode === 'umpire' && match.score_log.length > 0 ? { status: 'review' as const } : clearResultPatch();
     const plan = reopenPlan(board.matches, match, self);
     if ('error' in plan) return setErr(plan.error);
     if (!window.confirm('この試合の確定を取り消します。次の試合の枠からも勝者・敗者が外れます。よろしいですか?')) return;

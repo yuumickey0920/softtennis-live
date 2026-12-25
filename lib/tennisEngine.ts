@@ -20,7 +20,10 @@
 // そのため Undo は末尾の1点を除いて再生するだけで、履歴・サーブ・ゲーム数がすべて整合する。
 
 export type Side = 'A' | 'B';
-export type GameFormat = 3 | 5 | 7 | 9;
+/** 1ゲームマッチは練習試合専用(公式大会は3/5/7/9) */
+export type GameFormat = 1 | 3 | 5 | 7 | 9;
+/** サーブの方向(練習試合の記録用): cross=クロス / rcross=逆クロス */
+export type ServeDir = 'cross' | 'rcross';
 export type FinalPoints = 7 | 4;
 export type FinishReason = 'normal' | 'def' | 'ret' | 'wo' | 'dq';
 
@@ -28,6 +31,10 @@ export interface EngineConfig {
   gameFormat: GameFormat;
   /** ファイナルゲームの先取ポイント(7 または 4) */
   finalPoints: FinalPoints;
+  /** ノーアドバンテージ(通常ゲームの3-3で次の1ポイントが決着)。練習試合用 */
+  noAd?: boolean;
+  /** ファイナルゲームを行わない(最後の同点ゲームも通常ゲーム)。練習試合用 */
+  noFinal?: boolean;
 }
 
 /** トス結果。この2点だけで全ゲームのS/Rが決まる。 */
@@ -54,6 +61,8 @@ export type Names = Record<Side, PairNames>;
 /** 1点分の入力(得点側と任意の時刻) */
 export interface Scored {
   side: Side;
+  /** サーブ方向(任意・練習試合) */
+  dir?: ServeDir;
   /** ISO 時刻(任意) */
   t?: string;
 }
@@ -76,6 +85,8 @@ export interface PointRecord {
   /** 実際のサーバー/レシーバー選手のID(A1/A2/B1/B2) */
   serverId: string;
   receiverId: string;
+  /** サーバーが選んだサーブ方向(未選択は無し) */
+  dir?: ServeDir;
   /** 打つ前の合計ポイントが偶数ならデュースサイド('D')、奇数ならアドバンテージサイド('A') */
   court: 'D' | 'A';
   /** この1点を取った直後のゲームスコア表示(0,1,2,3,G / DEUCE / AD / ファイナルは数字) */
@@ -176,6 +187,7 @@ export const finalEntryGames = (f: GameFormat): number => gamesToWin(f) - 1;
 export const maxGames = (f: GameFormat): number => f;
 
 export const isFinalGame = (cfg: EngineConfig, gamesA: number, gamesB: number): boolean => {
+  if (cfg.noFinal) return false;
   const k = finalEntryGames(cfg.gameFormat);
   return gamesA === k && gamesB === k;
 };
@@ -190,15 +202,22 @@ export const serverAt = (firstServer: Side, gameNo: number, isFinal: boolean, gp
 };
 
 /** ゲームの勝者(決着していなければ null) */
-export function gameWinner(a: number, b: number, target: number): Side | null {
+export function gameWinner(a: number, b: number, target: number, noAd = false): Side | null {
+  if (noAd) {
+    // ノーアドバンテージ: 先に target 点を取った側の勝ち(3-3の次の1点で決着)
+    if (a >= target) return 'A';
+    if (b >= target) return 'B';
+    return null;
+  }
   if (a >= target && a - b >= 2) return 'A';
   if (b >= target && b - a >= 2) return 'B';
   return null;
 }
 
 /** ゲーム内スコアの表示(通常: 0,1,2,3,G / DEUCE / AD。ファイナル: 数字) */
-export function gameLabels(a: number, b: number, isFinal: boolean, winner: Side | null): { a: string; b: string } {
+export function gameLabels(a: number, b: number, isFinal: boolean, winner: Side | null, noAd = false): { a: string; b: string } {
   if (isFinal) return { a: String(a), b: String(b) };
+  if (noAd && !winner && a >= 3 && b >= 3) return { a: '3', b: '3' };
   if (winner) {
     return winner === 'A' ? { a: 'G', b: String(Math.min(b, 3)) } : { a: String(Math.min(a, 3)), b: 'G' };
   }
@@ -308,8 +327,9 @@ export function replay(cfg: EngineConfig, toss: Toss, names: Names, points: Scor
       totalB += 1;
     }
     const target = isFinal ? cfg.finalPoints : 4;
-    const gw = gameWinner(pa, pb, target);
-    const labels = gameLabels(pa, pb, isFinal, gw);
+    const noAd = !!cfg.noAd && !isFinal;
+    const gw = gameWinner(pa, pb, target, noAd);
+    const labels = gameLabels(pa, pb, isFinal, gw, noAd);
     let matchWon: Side | null = null;
     let change = false;
     const recGameNo = gameNo;
@@ -349,6 +369,7 @@ export function replay(cfg: EngineConfig, toss: Toss, names: Names, points: Scor
       serverId: pid(server, idx),
       receiverId: pid(other(server), ridx),
       court: gp % 2 === 0 ? 'D' : 'A',
+      ...(pt.dir ? { dir: pt.dir } : {}),
       scoreA: labels.a,
       scoreB: labels.b,
       ptsA: recPa,
@@ -379,7 +400,8 @@ export function replay(cfg: EngineConfig, toss: Toss, names: Names, points: Scor
   const curRidx = receiveIdx(curRcv === 'A' ? rcA.v : rcB.v, gp, singles[curRcv]);
   const target = curFinal ? cfg.finalPoints : 4;
   const curWinner = finished ? winner : null;
-  const lab = gameLabels(pa, pb, curFinal, finished ? gameWinner(pa, pb, target) : null);
+  const curNoAd = !!cfg.noAd && !curFinal;
+  const lab = gameLabels(pa, pb, curFinal, finished ? gameWinner(pa, pb, target, curNoAd) : null, curNoAd);
   void curWinner;
 
   let notice: ChangeNotice | null = null;
@@ -440,9 +462,9 @@ export function initialState(cfg: EngineConfig, toss: Toss, names: Names = EMPTY
 }
 
 /** 1ポイント加算(決着済みなら変更なし) */
-export function addPoint(state: MatchState, side: Side, t?: string): MatchState {
+export function addPoint(state: MatchState, side: Side, t?: string, dir?: ServeDir): MatchState {
   if (state.finished) return state;
-  return replay(state.cfg, state.toss, state.names, [...state.points, { side, t }]);
+  return replay(state.cfg, state.toss, state.names, [...state.points, { side, t, ...(dir ? { dir } : {}) }]);
 }
 
 /** 直前の1ポイントを戻す */
@@ -457,17 +479,18 @@ export function rebuild(state: MatchState, patch: { toss?: Toss; names?: Names; 
 }
 
 /** 得点列だけから状態を作る(保存済み履歴の復元用) */
-export function fromScoreLog(cfg: EngineConfig, toss: Toss, names: Names, log: Pick<PointRecord, 'scorer' | 't'>[]): MatchState {
-  return replay(cfg, toss, names, log.map((r) => ({ side: r.scorer, t: r.t })));
+export function fromScoreLog(cfg: EngineConfig, toss: Toss, names: Names, log: Pick<PointRecord, 'scorer' | 't' | 'dir'>[]): MatchState {
+  return replay(cfg, toss, names, log.map((r) => ({ side: r.scorer, t: r.t, ...(r.dir ? { dir: r.dir } : {}) })));
 }
 
 // ───────────────────────── 結果入力(本部・選手送信)の検証 ─────────────────────────
 
 /** 1ゲームのスコアとして成立するか(target: 通常4 / ファイナル=finalPoints) */
-export function validGameScore(a: number, b: number, target: number): boolean {
+export function validGameScore(a: number, b: number, target: number, noAd = false): boolean {
   if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b < 0) return false;
   const hi = Math.max(a, b);
   const lo = Math.min(a, b);
+  if (noAd) return hi === target && lo <= target - 1;
   if (hi < target) return false;
   if (hi === target) return lo <= target - 2;
   return hi - lo === 2;
@@ -526,9 +549,9 @@ export function checkResult(cfg: EngineConfig, input: ResultInput, firstServer: 
     let tb = 0;
     for (let i = 0; i < breakdown.length; i++) {
       const g = breakdown[i];
-      const isFinal = i === 2 * (w - 1);
+      const isFinal = !cfg.noFinal && i === 2 * (w - 1);
       const target = isFinal ? cfg.finalPoints : 4;
-      if (!validGameScore(g.a, g.b, target)) {
+      if (!validGameScore(g.a, g.b, target, !!cfg.noAd && !isFinal)) {
         return { ok: false, error: `第${i + 1}ゲームのスコア ${g.a}-${g.b} は${isFinal ? `ファイナル(${cfg.finalPoints}ポイント先取)` : '通常ゲーム(4ポイント先取・3-3以降2ポイント差)'}として成立しません` };
       }
       if (ta === w || tb === w) return { ok: false, error: '勝敗が決まった後にゲームが続いています' };

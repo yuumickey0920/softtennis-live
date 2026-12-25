@@ -1,6 +1,6 @@
 // 試合データ(Match)とエンジン(tennisEngine)を結ぶ補助関数。保存形式への変換・ブラケット進出・表示用データ。
 import { fromScoreLog, initialState, resultText, type EngineConfig, type MatchState, type Names, type PairNames, type ResultCheck, type Side, type Toss } from './tennisEngine';
-import type { Entry, Match, MatchPatch } from './types';
+import type { Entry, Match, MatchPatch, ServeCfg } from './types';
 
 export type EntryMap = Map<string, Entry>;
 
@@ -38,10 +38,15 @@ export function affOfSide(m: Match, side: Side, map: EntryMap): string {
   return (id && map.get(id)?.affiliation) || '';
 }
 
-export const cfgOf = (m: Pick<Match, 'game_format' | 'final_points'>): EngineConfig => ({
-  gameFormat: m.game_format,
-  finalPoints: m.final_points === 4 ? 4 : 7,
-});
+export const cfgOf = (m: Pick<Match, 'game_format' | 'final_points'> & Partial<Pick<Match, 'serve_cfg'>>): EngineConfig => {
+  const r = m.serve_cfg?.rules;
+  return {
+    gameFormat: m.game_format,
+    finalPoints: m.final_points === 4 ? 4 : 7,
+    ...(r?.no_ad ? { noAd: true } : {}),
+    ...(r?.no_final ? { noFinal: true } : {}),
+  };
+};
 
 export const tossOf = (m: Pick<Match, 'first_server' | 'side_pair'> & Partial<Pick<Match, 'serve_cfg'>>): Toss | null =>
   m.first_server && m.side_pair
@@ -49,7 +54,10 @@ export const tossOf = (m: Pick<Match, 'first_server' | 'side_pair'> & Partial<Pi
     : null;
 
 /** トス(サーブ順・レシーバー指定を含む)を保存用の serve_cfg に変換 */
-export const serveCfgOf = (t: Toss): Match['serve_cfg'] => (t.order || t.receivers ? { order: t.order ?? {}, receivers: t.receivers ?? {} } : null);
+export const serveCfgOf = (t: Toss, rules?: ServeCfg['rules']): Match['serve_cfg'] =>
+  t.order || t.receivers || rules ? { order: t.order ?? {}, receivers: t.receivers ?? {}, ...(rules ? { rules } : {}) } : null;
+/** 試合に保存済みのルール(ノーアド等)を保ったまま、トス・サーブ順の変更を serve_cfg にする */
+export const serveCfgFor = (m: Pick<Match, 'serve_cfg'>, t: Toss): Match['serve_cfg'] => serveCfgOf(t, m.serve_cfg?.rules);
 
 /** 保存済みの得点履歴から現在の状態を復元(トス未設定なら null) */
 export function stateOf(m: Match, map: EntryMap): MatchState | null {
@@ -68,7 +76,7 @@ export function scorePatch(m: Match, st: MatchState, now: Date): MatchPatch {
     games_b: st.gamesB,
     points_a: st.current.ptsA,
     points_b: st.current.ptsB,
-    serve_cfg: serveCfgOf(st.toss),
+    serve_cfg: serveCfgFor(m, st.toss),
     status: st.finished ? 'review' : st.pointNo > 0 ? 'live' : 'wait',
     finish_reason: 'normal',
     input_mode: 'umpire',
@@ -211,7 +219,10 @@ export const STATUS_LABEL: Record<Match['status'], string> = { wait: '試合前'
 
 export const roundTitle = (m: Pick<Match, 'round_no' | 'round_label'>): string => (m.round_label ? `${m.round_label}` : `第${m.round_no}回戦`);
 
-export const matchResultText = (m: Match): string => resultText(m.finish_reason, m.games_a, m.games_b);
+export const matchResultText = (m: Match): string =>
+  m.status === 'done' && m.finish_note.startsWith('時間切れ')
+    ? `${m.games_a}-${m.games_b}${m.points_a + m.points_b > 0 ? `(${m.points_a}-${m.points_b})` : ''} 時間切れ${m.games_a === m.games_b ? '(引き分け)' : ''}`
+    : resultText(m.finish_reason, m.games_a, m.games_b);
 export const resultTextOf = matchResultText;
 
 export interface Line {

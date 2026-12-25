@@ -3,7 +3,7 @@ import type { FinishReason, GameResult, PointRecord, Side } from './tennisEngine
 // データモデル。フィールド名は Supabase のテーブル列(snake_case)と一致させている。
 
 export type TournamentKind = 'individual' | 'team';
-export type GameFormat = 3 | 5 | 7 | 9;
+export type GameFormat = 1 | 3 | 5 | 7 | 9;
 
 export interface Organization {
   id: string;
@@ -32,6 +32,8 @@ export interface TournamentSettings {
   team_format?: string;
   /** 練習試合モード(順位・勝ち上がりを前提にしない、自由な組合せ) */
   practice_mode?: boolean;
+  /** 練習試合モードの設定(自校名・メンバー・既定ルール)。公式大会では使わない */
+  practice?: PracticeCfg;
   /** リーグ・順番対戦で、同じチーム(所属)同士の対戦を避ける */
   avoid_same_team?: boolean;
   /** 運営からのお知らせ(ゲストのホームに表示) */
@@ -50,6 +52,30 @@ export interface TournamentSettings {
   order_optional?: number[];
   /** 団体戦: オーダー票の提出を受け付ける(チーム代表者のスマホ提出) */
   order_open?: boolean;
+}
+
+/** 練習試合のルール: win=何ゲーム先取か(1〜5) / final=ファイナルゲームあり / no_ad=ノーアドバンテージ */
+export interface PracticeRules {
+  win: 1 | 2 | 3 | 4 | 5;
+  final: boolean;
+  no_ad: boolean;
+}
+export interface PracticeMember {
+  id: string;
+  name: string;
+  /** 所属(学校・チーム名) */
+  school: string;
+  /** 当日出席(欠席なら false) */
+  present: boolean;
+}
+export interface PracticeCfg {
+  /** 自校名(所属がこれと同じなら「自校」) */
+  home?: string;
+  members?: PracticeMember[];
+  /** 既定ルール(新しく組む試合・「未開始に適用」に使う) */
+  rules?: PracticeRules;
+  /** コートごとのルール(キー: コート番号) */
+  court_rules?: Record<string, PracticeRules>;
 }
 
 /** 決勝トーナメントの1枠の出どころ(block=0始まりのブロック番号, rank=1始まりの順位) */
@@ -260,7 +286,16 @@ export interface Match {
   serve_cfg: ServeCfg | null;
 }
 
+/** 練習試合のルール(試合単位)。未設定は公式ルール */
+export interface MatchRules {
+  /** ノーアドバンテージ */
+  no_ad?: boolean;
+  /** ファイナルゲームなし */
+  no_final?: boolean;
+}
+
 export interface ServeCfg {
+  rules?: MatchRules;
   order?: Partial<Record<Side, 0 | 1>>;
   receivers?: Record<string, Partial<Record<Side, 0 | 1>>>;
 }

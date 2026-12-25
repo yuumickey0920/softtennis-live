@@ -27,8 +27,10 @@ import { isTie } from '@/lib/team';
 import { useBoard } from './useBoard';
 import { UnsentBar } from './UnsentBar';
 import { OrdersTab } from './OrdersTab';
+import { PracticeCtx } from './AffBadge';
+import { PracticeTab } from './PracticeTab';
 
-type Tab = 'overview' | 'entries' | 'draw' | 'schedule' | 'matches' | 'checkin' | 'notices' | 'orders' | 'umpires' | 'share';
+type Tab = 'overview' | 'entries' | 'draw' | 'schedule' | 'matches' | 'checkin' | 'notices' | 'orders' | 'umpires' | 'share' | 'practice';
 
 interface Props {
   tournament: Tournament;
@@ -62,6 +64,7 @@ function ConsoleInner({ repo, t, onChanged }: { repo: Repo; t: Tournament; onCha
   const pending = board.submissions.filter((s) => s.status === 'pending').length;
 
   return (
+    <PracticeCtx.Provider value={{ on: !!t.settings.practice_mode, home: t.settings.practice?.home }}>
     <div className="min-h-screen">
       <header className="sticky top-0 z-10 border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-2.5">
@@ -76,7 +79,7 @@ function ConsoleInner({ repo, t, onChanged }: { repo: Repo; t: Tournament; onCha
           </div>
         </div>
         <nav className="mx-auto flex max-w-5xl gap-1 overflow-x-auto px-4 pb-2" aria-label="大会メニュー">
-          {([['overview', '概要・設定'], ['entries', 'エントリー'], ['draw', 'ドロー'], ['schedule', '進行表'], ['matches', `試合・コート${pending ? `(${pending})` : ''}`], ['checkin', '受付'], ['notices', '掲示板'], ['orders', t.kind === 'team' ? 'オーダー・帳票' : '帳票・出力'], ['umpires', '審判・担当者'], ['share', '公開・共有']] as const).map(([k, l]) => (
+          {([['overview', '概要・設定'], ['entries', 'エントリー'], ['draw', 'ドロー'], ['schedule', '進行表'], ['matches', `試合・コート${pending ? `(${pending})` : ''}`], ['checkin', '受付'], ['notices', '掲示板'], ['orders', t.kind === 'team' ? 'オーダー・帳票' : '帳票・出力'], ['umpires', '審判・担当者'], ['share', '公開・共有'], ...(t.settings.practice_mode ? [['practice', '練習試合']] : [])] as [Tab, string][]).map(([k, l]) => (
             <button key={k} onClick={() => { setTab(k); setOpenMatch(null); setAnalyticsId(null); }} aria-current={tab === k ? 'page' : undefined}
               className={`min-h-[40px] shrink-0 rounded-lg px-4 text-sm font-bold ${tab === k ? 'bg-brand text-white' : 'bg-slate-100 text-slate-700'}`}>
               {l}
@@ -112,6 +115,7 @@ function ConsoleInner({ repo, t, onChanged }: { repo: Repo; t: Tournament; onCha
             return <TieConsole repo={repo} t={t} board={board} tieId={om.id} onBack={back} onOpenMatch={setOpenMatch} onSingle={() => setSingle(om.id)} />;
           return <MatchConsole repo={repo} t={t} board={board} matchId={openMatch} onBack={om?.parent_id ? () => setOpenMatch(om.parent_id) : back} />;
         })()}
+        {!analyticsId && tab === 'practice' && t.settings.practice_mode && !openMatch && <PracticeTab repo={repo} t={t} board={board} onChanged={onChanged} onOpenMatch={(id) => { setOpenMatch(id); setTab('matches'); }} />}
         {!analyticsId && tab === 'umpires' && <UmpiresTab repo={repo} t={t} board={board} />}
         {!analyticsId && tab === 'share' && (
           <>
@@ -125,6 +129,7 @@ function ConsoleInner({ repo, t, onChanged }: { repo: Repo; t: Tournament; onCha
         )}
       </main>
     </div>
+    </PracticeCtx.Provider>
   );
 }
 

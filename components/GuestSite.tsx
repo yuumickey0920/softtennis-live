@@ -21,6 +21,7 @@ import { AnalyticsView } from './AnalyticsView';
 import { BottomNav, type GuestView } from './BottomNav';
 import { DrawView } from './DrawView';
 import { MatchCard, RChip } from './MatchCard';
+import { PracticeCtx } from './AffBadge';
 import { MatchListView } from './MatchListView';
 import { MatchModal } from './MatchModal';
 import { TieModal } from './TieModal';
@@ -138,6 +139,7 @@ export function GuestSite() {
     } catch { /* キャンセル等は無視 */ }
   };
   const shell = (children: React.ReactNode, opt: { title?: string; wide?: boolean; banner?: string } = {}) => (
+    <PracticeCtx.Provider value={{ on: !!t?.settings?.practice_mode, home: t?.settings?.practice?.home }}>
     <div className="min-h-screen bg-slate-50">
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white">
         <div className={`mx-auto grid ${opt.wide ? 'max-w-6xl' : 'max-w-3xl'} grid-cols-[48px_1fr_48px] items-center px-3 py-2.5`}>
@@ -163,6 +165,7 @@ export function GuestSite() {
       <main className={`mx-auto ${opt.wide ? 'max-w-6xl' : 'max-w-3xl'} space-y-4 px-4 py-5 pb-32`}>{children}</main>
       <footer className="pb-28 text-center text-xs text-slate-400">SuguLive</footer>
     </div>
+    </PracticeCtx.Provider>
   );
 
   // 大会指定なし: 公開中の大会一覧

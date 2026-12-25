@@ -21,6 +21,8 @@ export interface SideStats {
   breakGames: Rate;
   players: { id: string; name: string; servePts: Rate; receivePts: Rate; receiveDeuce: Rate; receiveAd: Rate }[];
   /** サイド別(デュース/アド)のペア成績 */
+  /** サーブ方向別(練習試合で記録した場合のみ): サーバー側のポイント獲得 */
+  serveDir: { cross: Rate; rcross: Rate };
   courts: { D: { serve: Rate; receive: Rate }; A: { serve: Rate; receive: Rate } };
 }
 
@@ -76,6 +78,7 @@ export function analyze(log: PointRecord[], players?: Record<Side, string[]>): A
   type PAcc = { sw: number; st: number; rw: number; rt: number; dw: number; dt: number; aw: number; at: number };
   const init = () => ({
     sw: 0, st: 0, rw: 0, rt: 0, kw: 0, kt: 0, bw: 0, bt: 0,
+    dir: { cross: { w: 0, t: 0 }, rcross: { w: 0, t: 0 } },
     c: { D: { sw: 0, st: 0, rw: 0, rt: 0 }, A: { sw: 0, st: 0, rw: 0, rt: 0 } },
     pl: new Map<string, PAcc>(),
   });
@@ -100,6 +103,10 @@ export function analyze(log: PointRecord[], players?: Record<Side, string[]>): A
     } else {
       acc[rcv].rw++;
       acc[rcv].c[court].rw++;
+    }
+    if (p.dir) {
+      acc[srv].dir[p.dir].t++;
+      if (srvWon) acc[srv].dir[p.dir].w++;
     }
     const ps = pl(srv, srvId(p));
     ps.st++;
@@ -138,6 +145,7 @@ export function analyze(log: PointRecord[], players?: Record<Side, string[]>): A
     players: [...acc[s].pl.entries()]
       .sort((a, b) => a[0].localeCompare(b[0]))
       .map(([id, v]) => ({ id, name: nameOfId(id), servePts: rate(v.sw, v.st), receivePts: rate(v.rw, v.rt), receiveDeuce: rate(v.dw, v.dt), receiveAd: rate(v.aw, v.at) })),
+    serveDir: { cross: rate(acc[s].dir.cross.w, acc[s].dir.cross.t), rcross: rate(acc[s].dir.rcross.w, acc[s].dir.rcross.t) },
     courts: {
       D: { serve: rate(acc[s].c.D.sw, acc[s].c.D.st), receive: rate(acc[s].c.D.rw, acc[s].c.D.rt) },
       A: { serve: rate(acc[s].c.A.sw, acc[s].c.A.st), receive: rate(acc[s].c.A.rw, acc[s].c.A.rt) },

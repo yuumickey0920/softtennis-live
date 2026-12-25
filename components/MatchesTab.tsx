@@ -4,11 +4,14 @@ import { useMemo, useState } from 'react';
 import type { Tournament } from '@/lib/types';
 import { autoAssignCourts } from '@/lib/bracket';
 import { lineOf, matchResultText, roundTitle, STATUS_LABEL } from '@/lib/matchOps';
+import { AffBadge, usePractice } from './AffBadge';
+import { affOfSide } from '@/lib/matchOps';
 import type { Board } from './useBoard';
 
 const STATUS_CLS = { wait: '', calling: 'badge-call', live: 'badge-live', review: 'badge-draft', done: '' } as const;
 
 export function MatchesTab({ t, board, onOpen }: { t: Tournament; board: Board; onOpen(id: string): void }) {
+  const pr = usePractice();
   const [filter, setFilter] = useState<'all' | 'live' | 'todo' | 'done' | 'pending'>('all');
   const pendingBy = useMemo(() => {
     const m = new Map<string, number>();
@@ -60,7 +63,7 @@ export function MatchesTab({ t, board, onOpen }: { t: Tournament; board: Board; 
                   <button className="btn btn-primary btn-sm ml-auto" onClick={() => onOpen(m.id)}>開く</button>
                 </div>
                 <p className="break-words text-base font-bold">
-                  {line.nameA} <span className="text-slate-400">vs</span> {line.nameB}
+                  {line.nameA}{pr.on && <> <AffBadge aff={affOfSide(m, 'A', board.entryMap)} home={pr.home} /></>} <span className="text-slate-400">vs</span> {line.nameB}{pr.on && <> <AffBadge aff={affOfSide(m, 'B', board.entryMap)} home={pr.home} /></>}
                 </p>
                 {(m.status === 'live' || m.status === 'review') && (
                   <p className="text-sm text-slate-700">ゲーム {line.gamesA}-{line.gamesB}(現在 {line.labelA}-{line.labelB})</p>

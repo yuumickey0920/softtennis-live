@@ -96,6 +96,18 @@ export function AnalyticsView({ m, map }: { m: Match; map: EntryMap }) {
             <p className="text-[11px] text-slate-500">審判入力で記録した実際のサーバー・レシーバー(2ポイントごとのペア内交代、ゲームごとのレシーバー指定)から集計しています。以前の形式の履歴は推定値です。</p>
           </section>
 
+          {(an.A.serveDir.cross.total + an.A.serveDir.rcross.total + an.B.serveDir.cross.total + an.B.serveDir.rcross.total > 0) && (
+            <section className="card space-y-1" data-testid="serve-dir-stats">
+              <h2 className="text-base font-extrabold">サーブ方向別のポイント獲得率</h2>
+              <table className="w-full text-center text-xs">
+                <thead className="bg-slate-100 text-slate-600"><tr><th className="p-1 text-left">ペア</th><th className="p-1">クロス</th><th className="p-1">逆クロス</th></tr></thead>
+                <tbody>
+                  {(['A', 'B'] as const).map((s) => <tr key={s} className="border-b border-slate-100"><td className="p-1 text-left font-bold">{s === 'A' ? nameA : nameB}</td><td className="p-1 tabular-nums">{fmtRate(an[s].serveDir.cross)}</td><td className="p-1 tabular-nums">{fmtRate(an[s].serveDir.rcross)}</td></tr>)}
+                </tbody>
+              </table>
+            </section>
+          )}
+
           <section className="card space-y-2">
             <h2 className="text-base font-extrabold">ゲーム別のサーブ・レシーブ</h2>
             <div className="overflow-x-auto">
@@ -136,7 +148,7 @@ export function AnalyticsView({ m, map }: { m: Match; map: EntryMap }) {
                     <td className="p-1 text-slate-500">P{p.n}</td><td className="p-1 text-slate-500">{p.gp}</td>
                     <td className={`p-1 font-bold ${p.scorer === 'A' ? 'text-brand' : ''}`}>{p.scoreA}</td>
                     <td className={`p-1 font-bold ${p.scorer === 'B' ? 'text-accent' : ''}`}>{p.scoreB}</td>
-                    <td className="p-1 text-left">{p.serverId ?? p.server}:{p.serverName || p.server} → {p.receiverId ?? p.receiver}:{p.receiverName || p.receiver}{p.court ? `(${p.court === 'D' ? 'デュース' : 'アド'})` : ''}</td>
+                    <td className="p-1 text-left">{p.serverId ?? p.server}:{p.serverName || p.server} → {p.receiverId ?? p.receiver}:{p.receiverName || p.receiver}{p.court ? `(${p.court === 'D' ? 'デュース' : 'アド'})` : ''}{p.dir ? ` / ${p.dir === 'cross' ? 'クロス' : '逆クロス'}` : ''}</td>
                   </tr>
                 ))}
               </tbody>
