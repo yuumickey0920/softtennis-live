@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import type { Repository } from '@/lib/repository';
 import type { MatchPatch, Tournament } from '@/lib/types';
+import { SheetImage } from './SheetImage';
 import { isTimeUp } from '@/lib/practice';
 import { checkResult, REASON_LABEL, type FinishReason, type ResultInput } from '@/lib/tennisEngine';
 import { cfgOf, clearResultPatch, finalizePatch, lineOf, resultPatch, roundTitle, STATUS_LABEL, stateOf } from '@/lib/matchOps';
@@ -115,6 +116,7 @@ export function MatchConsole({ repo, t, board, matchId, onBack }: { repo: Reposi
 
       <SheetEditor match={match} board={board} />
       <Scoresheet tournament={t} match={match} entries={board.entryMap} printable />
+      <SheetImage t={t} m={match} map={board.entryMap} />
       <p className="text-center text-xs text-slate-400">入力方式: {mode === 'umpire' ? '審判' : mode === 'hq' ? '本部' : '選手送信'} ／ 終了理由の種類: {Object.values(REASON_LABEL).join('・')}</p>
     </div>
   );

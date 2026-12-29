@@ -22,6 +22,7 @@ import { BottomNav, type GuestView } from './BottomNav';
 import { DrawView } from './DrawView';
 import { MatchCard, RChip } from './MatchCard';
 import { PracticeCtx } from './AffBadge';
+import { SheetImage } from './SheetImage';
 import { MatchListView } from './MatchListView';
 import { MatchModal } from './MatchModal';
 import { TieModal } from './TieModal';
@@ -260,6 +261,7 @@ export function GuestSite() {
             <AnalyticsView m={detail} map={map} />
             <h2 className="pt-2 text-base font-extrabold">公式採点票</h2>
             <Scoresheet tournament={t} match={detail} entries={map} />
+            {rubbersOf(matches, detail.id).length === 0 && <SheetImage t={t} m={detail} map={map} />}
           </>
         )}
       </>,
